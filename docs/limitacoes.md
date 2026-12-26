@@ -46,4 +46,4 @@ O que o app ainda não faz ou faz com ressalvas. O que está planejado fica em
 - Fone Bluetooth usado também como microfone: ao abrir o microfone do fone, o macOS o passa para o modo de chamada e todo o som fica com qualidade de telefone. É do Bluetooth, não do app; para manter a qualidade, use outro microfone. No macOS o painel do microfone avisa e oferece o do Mac com um clique (com a tampa fechada ele não funciona); no Windows, escolha em Ajustes → Áudio.
 - Música em estéreo toca em mono enquanto o cancelamento de eco está agindo (caixas de som, ou outro programa em chamada com o microfone do Mac). Com fone, toca em estéreo.
 - Compartilhamento de tela: só entre clientes Furito (não é compatível com o do cliente TeamSpeak 6), sem áudio do sistema, e a conexão direta revela o IP entre os participantes (ver a seção própria).
-- A versão mostrada pelos clientes oficiais continua a assinada ("3.?.? … Linux"); "Furito TS 1.3.0" só aparece entre clientes Furito.
+- A versão mostrada pelos clientes oficiais continua a assinada ("3.?.? … Linux"); "Furito TS 1.4.0" só aparece entre clientes Furito.
