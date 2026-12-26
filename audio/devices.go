@@ -25,9 +25,14 @@ type devices struct {
 
 	wantPlayback bool
 	wantCapture  bool
-	echoCancel   bool
+	echoMode     string // EchoAuto, EchoOn ou EchoOff
 	inChoice     string // nome do dispositivo escolhido ("" = padrão do sistema)
 	outChoice    string
+
+	route   audioRoute  // os dispositivos que valem agora (só no macOS)
+	vpRoute audioRoute  // os que estavam valendo quando vp abriu
+	refused *audioRoute // com estes o sistema recusou a unidade de voz
+	leaky   string      // saída em que o microfone ouviu os avisos sonoros
 
 	playBuf []int16 // só o callback de saída usa
 	micAcc  []int16 // só o callback de captura usa
@@ -107,7 +112,6 @@ func (e *Engine) findDevice(kind malgo.DeviceType, name string) *malgo.DeviceInf
 }
 
 // SetInputDevice escolhe o microfone pelo nome ("" = padrão do sistema).
-// Com o cancelamento de eco ligado vale sempre o padrão do sistema.
 func (e *Engine) SetInputDevice(name string) error {
 	e.dev.mu.Lock()
 	defer e.dev.mu.Unlock()
@@ -116,6 +120,7 @@ func (e *Engine) SetInputDevice(name string) error {
 	}
 	e.dev.inChoice = name
 	e.coupling.Store(couplingUnknown) // outro microfone: reaprende se ele ouve os avisos
+	e.regain.Store(true)              // e o ganho para a voz nele
 	if e.dev.capture != nil {
 		e.stopMalgoLocked(false, true)
 	}
@@ -265,36 +270,24 @@ func (e *Engine) stopMalgoLocked(playback, capture bool) {
 
 // applyLocked deixa os dispositivos abertos de acordo com o que foi pedido.
 func (e *Engine) applyLocked() error {
-	if e.dev.echoCancel && e.dev.wantCapture && vpAvailable {
-		if e.dev.vp != nil {
-			return nil
-		}
-		e.stopMalgoLocked(true, true)
-		e.dev.micAcc = e.dev.micAcc[:0]
-		vp, err := startVP(e)
-		if err == nil {
-			e.dev.vp = vp
+	e.updateRouteLocked()
+	var firstErr error
+	if e.wantVPLocked() {
+		if firstErr = e.startVPLocked(); firstErr == nil {
 			if e.ensureContextLocked() == nil {
-				e.dev.inName = defaultDeviceName(e.dev.ctx, malgo.Capture)
-				e.dev.outName = defaultDeviceName(e.dev.ctx, malgo.Playback)
+				e.dev.inName = e.deviceName(malgo.Capture, e.dev.inChoice)
+				e.dev.outName = e.deviceName(malgo.Playback, e.dev.outChoice)
 			}
 			return nil
 		}
 		// Sem processamento de voz: segue pelo caminho padrão e avisa.
-		e.dev.echoCancel = false
-		if fallback := e.applyLocked(); fallback != nil {
-			return fallback
-		}
-		return fmt.Errorf("cancelamento de eco indisponível (%w); usando o áudio padrão", err)
 	}
 
-	if e.dev.vp != nil {
-		e.dev.vp.stop()
-		e.dev.vp = nil
-	}
-	var firstErr error
+	e.stopVPLocked()
 	if e.dev.wantPlayback {
-		firstErr = e.startMalgoPlaybackLocked()
+		if err := e.startMalgoPlaybackLocked(); err != nil && firstErr == nil {
+			firstErr = err
+		}
 	}
 	if e.dev.wantCapture {
 		if err := e.startMalgoCaptureLocked(); err != nil && firstErr == nil {
@@ -304,6 +297,14 @@ func (e *Engine) applyLocked() error {
 		e.stopMalgoLocked(false, true)
 	}
 	return firstErr
+}
+
+// deviceName é o nome do dispositivo em uso para uma escolha.
+func (e *Engine) deviceName(kind malgo.DeviceType, choice string) string {
+	if info := e.findDevice(kind, choice); info != nil {
+		return info.Name()
+	}
+	return defaultDeviceName(e.dev.ctx, kind)
 }
 
 // StartPlayback abre a saída de áudio padrão (se ainda não estiver aberta).
@@ -320,6 +321,7 @@ func (e *Engine) StartCapture() error {
 	e.dev.mu.Lock()
 	defer e.dev.mu.Unlock()
 	e.dev.wantCapture = true
+	e.dev.refused = nil
 	return e.applyLocked()
 }
 
@@ -331,34 +333,12 @@ func (e *Engine) StopCapture() {
 	e.applyLocked()
 }
 
-// SetEchoCancellation liga/desliga o processamento de voz do macOS
-// (cancelamento de eco). Reabre os dispositivos se já estiverem em uso.
-func (e *Engine) SetEchoCancellation(on bool) error {
-	e.dev.mu.Lock()
-	defer e.dev.mu.Unlock()
-	e.dev.echoCancel = on && vpAvailable
-	e.coupling.Store(couplingUnknown)
-	return e.applyLocked()
-}
-
-func (e *Engine) EchoCancellation() bool {
-	e.dev.mu.Lock()
-	defer e.dev.mu.Unlock()
-	return e.dev.echoCancel
-}
-
-// EchoCancellationAvailable indica se o sistema oferece cancelamento de eco.
-func EchoCancellationAvailable() bool { return vpAvailable }
-
 // StopDevices fecha todos os dispositivos.
 func (e *Engine) StopDevices() {
 	e.dev.mu.Lock()
 	defer e.dev.mu.Unlock()
 	e.dev.wantPlayback, e.dev.wantCapture = false, false
-	if e.dev.vp != nil {
-		e.dev.vp.stop()
-		e.dev.vp = nil
-	}
+	e.stopVPLocked()
 	e.stopMalgoLocked(true, true)
 	if e.dev.ctx != nil {
 		e.dev.ctx.Uninit()

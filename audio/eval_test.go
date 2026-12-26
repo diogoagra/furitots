@@ -506,14 +506,14 @@ func TestEvalNoiseSuppression(t *testing.T) {
 	for _, ev := range envs {
 		for _, mode := range []string{NoiseClassic, NoiseNeural} {
 			p := NewVoiceProcessor()
-			delay := NoiseDelay(mode)
+			delay := NoiseDelay
 			out := make([]float64, n+FrameSize)
 			frame := make([]float64, FrameSize)
 			for f := 0; f < nf; f++ {
 				for i := range frame {
 					frame[i] = math.Round(speech[f*FrameSize+i] + ev.noise[f*FrameSize+i])
 				}
-				p.Process(frame, mode, false)
+				p.Process(frame, mode)
 				copy(out[f*FrameSize:], frame)
 			}
 			out = out[delay:] // alinhado com a entrada
@@ -1075,6 +1075,87 @@ func TestEvalEffects(t *testing.T) {
 			}
 			t.Logf("   %-11s atraso %3d ms | volume %+5.1f dB, pico %5.0f | tom ×%.2f | formantes ×%.2f | periodicidade %.2f, com tom em %3.0f%% dos quadros vozeados",
 				info.ID, st.lagMs, st.levelDB, st.peak, st.pitch, st.color, st.periodicity, 100*st.pitchedShare)
+		}
+	}
+}
+
+// Avaliação do eco das caixas de som sem cancelamento (não roda por padrão):
+//
+//	FURITO_SPEECH=a.wav,b.wav,… go test ./audio/ -run EvalEcho -v
+//
+// Cada gravação faz de nossa voz, e a seguinte, de outra pessoa saindo pelo
+// alto-falante numa sala. Falamos sozinhos, os outros falam sozinhos e depois
+// falamos juntos. Mede o eco que sai para os outros e a nossa fala que se perde,
+// com e sem a proteção (Engine.echoRisk).
+func TestEvalEcho(t *testing.T) {
+	paths := strings.Split(os.Getenv("FURITO_SPEECH"), ",")
+	if len(paths) < 2 {
+		t.Skip("defina FURITO_SPEECH com pelo menos duas gravações de fala")
+	}
+	const normal, part = 1500, 400 // 400 quadros (8 s) por trecho
+	for _, below := range []float64{6, 12, 18, 26} {
+		for _, guard := range []bool{false, true} {
+			t.Run(fmt.Sprintf("eco-%.0f/protecao-%v", below, guard), func(t *testing.T) {
+				t.Parallel()
+				var open, echo, own [2]float64 // own: quanto da nossa fala chega, sozinhos e junto com os outros
+				var ownAll [2]float64
+				for i, p := range paths {
+					rng := rand.New(rand.NewSource(int64(i)))
+					me, other := loadFloat(t, p), farVoice(loadFloat(t, paths[(i+1)%len(paths)]), rng)
+					scaleActive(me, normal)
+					scaleActive(other, normal*math.Pow(10, -below/20))
+					e, err := newEngine(func([]byte) {})
+					if err != nil {
+						t.Fatal(err)
+					}
+					sent := make([]float64, 3*part+1)
+					e.onQueue = func(seq int, _ bool, audio []float64) {
+						if seq >= 1 && seq <= len(sent) {
+							sent[seq-1] = rmsFloat(audio) // o quadro seq leva a entrada seq-1 (NoiseDelay)
+						}
+					}
+					var voice [3 * part]float64
+					for f := range voice {
+						mic := make([]float64, FrameSize)
+						for j := range mic {
+							mic[j] = rng.NormFloat64() * 12
+							if k := (f%part+f/(2*part)*part)*FrameSize + j; f/part != 1 && k < len(me) {
+								mic[j] += me[k]
+							}
+							if k := (f-part)*FrameSize + j; f >= part && k < len(other) {
+								mic[j] += other[k]
+							}
+						}
+						if k := (f%part + f/(2*part)*part) * FrameSize; f/part != 1 && k+FrameSize <= len(me) {
+							voice[f] = rmsFloat(me[k : k+FrameSize])
+						}
+						if f >= part && guard {
+							e.voicesHold.Store(localHoldFrames)
+						}
+						pcm := make([]int16, FrameSize)
+						toInt16(pcm, mic)
+						e.txFrame(pcm)
+					}
+					for f, v := range voice {
+						switch {
+						case f/part == 1 && f >= part+holdMax: // depois da espera da nossa fala
+							if echo[1]++; sent[f] > 0 {
+								open[0]++
+							}
+							open[1] += sent[f] * sent[f]
+						case v > 0.12*normal:
+							k := f / (2 * part)
+							ownAll[k]++
+							if sent[f] > 30 {
+								own[k]++
+							}
+						}
+					}
+					e.Close()
+				}
+				t.Logf("eco %2.0f dB abaixo da nossa voz, proteção %-5v: microfone aberto %3.0f%% do tempo com os outros falando, eco a %4.0f dBFS | nossa fala chega: sozinhos %.1f%%, junto com os outros %.1f%%",
+					below, guard, 100*open[0]/echo[1], 20*math.Log10(math.Sqrt(open[1]/echo[1])/32768+1e-6), 100*own[0]/ownAll[0], 100*own[1]/ownAll[1])
+			})
 		}
 	}
 }

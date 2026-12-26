@@ -7,9 +7,22 @@
 // saída na mesma unidade, com cancelamento de eco feito pelo sistema.
 typedef struct FuritoVP FuritoVP;
 
-// Inicia a unidade em 48 kHz mono de 16 bits. Devolve NULL em caso de falha,
-// com o código do sistema em *status.
-FuritoVP *furito_vp_start(uintptr_t handle, int *status);
+// Os dispositivos que valem agora. O identificador (uid) não muda; o número do
+// dispositivo muda até quando a própria unidade de voz abre.
+typedef struct {
+    char input[256];  // uid
+    char output[256]; // uid
+    int speaker;      // a saída é alto-falante: 1 sim, 0 não (fone), -1 não dá para saber
+} FuritoRoute;
+
+// Resolve os dispositivos pelos nomes escolhidos ("" ou desconectado = o padrão
+// do sistema).
+void furito_route(const char *input, const char *output, FuritoRoute *route);
+
+// Inicia a unidade em 48 kHz mono de 16 bits, nos dispositivos com os nomes
+// dados ("" = o padrão do sistema). Devolve NULL em caso de falha, com o código
+// do sistema em *status.
+FuritoVP *furito_vp_start(uintptr_t handle, const char *input, const char *output, int *status);
 void furito_vp_stop(FuritoVP *vp);
 
 int furito_mic_mode(void);

@@ -106,7 +106,7 @@
     const settings = { host: 'localhost', nickname: 'Furico Caolho', defaultChannel: '' };
     const audio = {
       effect: 'normal', vadMode: 'auto', vadThreshold: 300, vadFloor: 0, outputVolume: 80, soundboardPlaying: false,
-      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoCancellation: false, echoCancellationAvailable: true,
+      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: true, onSpeakers: true, echoCancellationAvailable: true,
       normalizeVoices: true, micTest: false, micMode: 'standard', soundboardVolume: 80,
       effects: [['normal', 'Normal'], ['grave', 'Voz grave'], ['agudo', 'Voz aguda'], ['monster', 'Monstro'], ['squirrel', 'Esquilo'],
         ['robot', 'Robô'], ['metallic', 'Metálico'], ['radio', 'Rádio'], ['megaphone', 'Megafone'], ['cave', 'Caverna'], ['echo', 'Eco'],
@@ -888,7 +888,7 @@
       SetNoiseSuppression(on) { audio.noiseSuppression = !!on; pushState(); return ok(null); },
       SetNoiseMode(mode) { audio.noiseMode = mode === 'classic' ? 'classic' : 'neural'; pushState(); return ok(null); },
       SetAutoGain(on) { audio.autoGain = !!on; pushState(); return ok(null); },
-      SetEchoCancellation(on) { audio.echoCancellation = !!on; pushState(); return ok(null); },
+      SetEchoMode(mode) { audio.echoMode = mode; audio.echoActive = mode === 'on' || (mode === 'auto' && audio.onSpeakers); pushState(); return ok(null); },
       SetNormalizeVoices(on) { audio.normalizeVoices = !!on; pushState(); return ok(null); },
       SetMicTest(on) { audio.micTest = !!on; pushState(); return ok(null); },
       SetNotifySounds(on) { audio.notifySounds = !!on; pushState(); return ok(null); },

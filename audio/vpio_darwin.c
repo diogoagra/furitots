@@ -1,5 +1,8 @@
 #include <AudioToolbox/AudioToolbox.h>
+#include <CoreAudio/CoreAudio.h>
+#include <dlfcn.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "vpio_darwin.h"
 #include "_cgo_export.h"
@@ -11,6 +14,110 @@ struct FuritoVP {
     uintptr_t handle;
     int16_t *capture;
 };
+
+// ---------------------------------------------------------------- dispositivos
+
+static UInt32 u32Property(AudioObjectID dev, AudioObjectPropertySelector sel, AudioObjectPropertyScope scope) {
+    AudioObjectPropertyAddress addr = {sel, scope, kAudioObjectPropertyElementMain};
+    UInt32 value = 0, size = sizeof(value);
+    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &value) != noErr) {
+        return 0;
+    }
+    return value;
+}
+
+static void stringProperty(AudioObjectID dev, AudioObjectPropertySelector sel, char *out, size_t max) {
+    AudioObjectPropertyAddress addr = {sel, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+    CFStringRef value = NULL;
+    UInt32 size = sizeof(value);
+    out[0] = 0;
+    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &value) == noErr && value != NULL) {
+        if (!CFStringGetCString(value, out, max, kCFStringEncodingUTF8)) {
+            out[0] = 0;
+        }
+        CFRelease(value);
+    }
+}
+
+// Procura pelo nome um dispositivo que tenha entrada (ou saída). O microfone e
+// o fone de um headset podem ser dois dispositivos com o mesmo nome.
+static AudioObjectID deviceNamed(const char *name, AudioObjectPropertyScope scope) {
+    if (name == NULL || name[0] == 0) {
+        return 0;
+    }
+    AudioObjectPropertyAddress addr = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
+                                       kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr, 0, NULL, &size) != noErr || size == 0) {
+        return 0;
+    }
+    AudioObjectID *ids = malloc(size);
+    AudioObjectID found = 0;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, ids) == noErr) {
+        for (UInt32 i = 0; i < size / sizeof(ids[0]) && found == 0; i++) {
+            char other[256];
+            stringProperty(ids[i], kAudioObjectPropertyName, other, sizeof(other));
+            if (strcmp(other, name) != 0) {
+                continue;
+            }
+            AudioObjectPropertyAddress streams = {kAudioDevicePropertyStreams, scope, kAudioObjectPropertyElementMain};
+            UInt32 bytes = 0;
+            if (AudioObjectGetPropertyDataSize(ids[i], &streams, 0, NULL, &bytes) == noErr && bytes > 0) {
+                found = ids[i];
+            }
+        }
+    }
+    free(ids);
+    return found;
+}
+
+static AudioObjectID outputDevice(const char *name) {
+    AudioObjectID dev = deviceNamed(name, kAudioObjectPropertyScopeOutput);
+    if (dev == 0) {
+        dev = u32Property(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultOutputDevice,
+                          kAudioObjectPropertyScopeGlobal);
+    }
+    return dev;
+}
+
+// A saída é um alto-falante? USB e Bluetooth tanto podem ser fone como caixa.
+static int isSpeaker(AudioObjectID dev) {
+    switch (u32Property(dev, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal)) {
+    case kAudioDeviceTransportTypeBuiltIn:
+        return u32Property(dev, kAudioDevicePropertyDataSource, kAudioObjectPropertyScopeOutput) != 'hdpn';
+    case kAudioDeviceTransportTypeHDMI:
+    case kAudioDeviceTransportTypeDisplayPort:
+    case kAudioDeviceTransportTypeAirPlay:
+        return 1; // monitor ou TV
+    }
+    return -1;
+}
+
+void furito_route(const char *input, const char *output, FuritoRoute *route) {
+    AudioObjectID in = deviceNamed(input, kAudioObjectPropertyScopeInput);
+    if (in == 0) {
+        in = u32Property(kAudioObjectSystemObject, kAudioHardwarePropertyDefaultInputDevice,
+                         kAudioObjectPropertyScopeGlobal);
+    }
+    AudioObjectID out = outputDevice(output);
+    stringProperty(in, kAudioDevicePropertyDeviceUID, route->input, sizeof(route->input));
+    stringProperty(out, kAudioDevicePropertyDeviceUID, route->output, sizeof(route->output));
+    route->speaker = out == 0 ? -1 : isSpeaker(out);
+}
+
+// Mesmo no mínimo, o sistema deixa os outros programas (jogo, música) uns 8 dB
+// mais baixos enquanto a unidade de voz está ativa. O Chrome e o Safari desfazem
+// isso com esta função do CoreAudio, que não está nos cabeçalhos públicos: se um
+// dia ela sumir, o som deles só volta a ficar mais baixo.
+static void unduck(AudioObjectID dev) {
+    typedef OSStatus (*DuckFn)(AudioDeviceID, Float32, const AudioTimeStamp *, Float32);
+    DuckFn duck = (DuckFn)dlsym(RTLD_DEFAULT, "AudioDeviceDuck");
+    if (duck != NULL && dev != 0) {
+        duck(dev, 1.0f, NULL, 0.2f);
+    }
+}
+
+// ---------------------------------------------------------------- unidade de voz
 
 // O sistema avisa que há áudio do microfone; buscamos já processado (sem eco).
 static OSStatus onInput(void *ref, AudioUnitRenderActionFlags *flags, const AudioTimeStamp *ts,
@@ -47,7 +154,7 @@ static OSStatus onRender(void *ref, AudioUnitRenderActionFlags *flags, const Aud
     return noErr;
 }
 
-FuritoVP *furito_vp_start(uintptr_t handle, int *status) {
+FuritoVP *furito_vp_start(uintptr_t handle, const char *input, const char *output, int *status) {
     AudioComponentDescription desc = {0};
     desc.componentType = kAudioUnitType_Output;
     desc.componentSubType = kAudioUnitSubType_VoiceProcessingIO;
@@ -74,6 +181,18 @@ FuritoVP *furito_vp_start(uintptr_t handle, int *status) {
     st = AudioUnitSetProperty(vp->unit, kAudioOutputUnitProperty_EnableIO, kAudioUnitScope_Output, 0, &on, sizeof(on));
     if (st != noErr) goto dispose;
 
+    // Sem escolha, a unidade segue os dispositivos padrão do sistema.
+    AudioObjectID mic = deviceNamed(input, kAudioObjectPropertyScopeInput);
+    if (mic != 0) {
+        st = AudioUnitSetProperty(vp->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 1, &mic, sizeof(mic));
+        if (st != noErr) goto dispose;
+    }
+    AudioObjectID speaker = deviceNamed(output, kAudioObjectPropertyScopeOutput);
+    if (speaker != 0) {
+        st = AudioUnitSetProperty(vp->unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &speaker, sizeof(speaker));
+        if (st != noErr) goto dispose;
+    }
+
     // 48 kHz mono 16 bits nas duas pontas; a unidade converte de/para o
     // formato do hardware.
     AudioStreamBasicDescription fmt = {0};
@@ -94,8 +213,9 @@ FuritoVP *furito_vp_start(uintptr_t handle, int *status) {
     UInt32 off = 0;
     AudioUnitSetProperty(vp->unit, kAUVoiceIOProperty_VoiceProcessingEnableAGC, kAudioUnitScope_Global, 1, &off, sizeof(off));
 
-    // Por padrão o sistema abaixa o volume dos outros apps (jogo, música)
-    // enquanto a unidade de voz está ativa; pedimos o mínimo possível.
+    // Por padrão o sistema abaixa uns 30 dB o volume dos outros apps (jogo,
+    // música) enquanto a unidade de voz está ativa; pedimos o mínimo possível, e
+    // unduck desfaz o que sobra.
     if (__builtin_available(macOS 14.0, *)) {
         AUVoiceIOOtherAudioDuckingConfiguration duck;
         duck.mEnableAdvancedDucking = false;
@@ -103,8 +223,8 @@ FuritoVP *furito_vp_start(uintptr_t handle, int *status) {
         AudioUnitSetProperty(vp->unit, kAUVoiceIOProperty_OtherAudioDuckingConfiguration, kAudioUnitScope_Global, 0, &duck, sizeof(duck));
     }
 
-    AURenderCallbackStruct input = {onInput, vp};
-    st = AudioUnitSetProperty(vp->unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 1, &input, sizeof(input));
+    AURenderCallbackStruct capture = {onInput, vp};
+    st = AudioUnitSetProperty(vp->unit, kAudioOutputUnitProperty_SetInputCallback, kAudioUnitScope_Global, 1, &capture, sizeof(capture));
     if (st != noErr) goto dispose;
     AURenderCallbackStruct render = {onRender, vp};
     st = AudioUnitSetProperty(vp->unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0, &render, sizeof(render));
@@ -117,6 +237,7 @@ FuritoVP *furito_vp_start(uintptr_t handle, int *status) {
         AudioUnitUninitialize(vp->unit);
         goto dispose;
     }
+    unduck(outputDevice(output)); // depois de abrir: o número do dispositivo pode ter mudado
     *status = 0;
     return vp;
 

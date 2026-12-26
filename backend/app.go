@@ -202,13 +202,19 @@ func NewApp(opts Options) (*App, error) {
 	a.engine.SetNoiseMode(a.settings.noiseMode())
 	a.engine.SetAutoGain(a.settings.AutoGain)
 	a.engine.SetNormalizeVoices(a.settings.NormalizeVoices)
-	a.engine.SetEchoCancellation(a.settings.EchoCancellation)
+	a.engine.SetEchoMode(a.settings.EchoMode)
 	a.engine.Soundboard().SetVolume(a.settings.SoundboardVolume)
 	a.engine.SetInputDevice(a.settings.InputDevice)
 	a.engine.SetOutputDevice(a.settings.OutputDevice)
 
 	a.view = a.newConn() // sempre há uma conexão (uma aba), mesmo desconectada
 	a.setMic(a.view)
+	a.engine.OnDevicesChange(func(err error) {
+		if err != nil {
+			a.addLog("warn", err.Error())
+		}
+		a.markDirty()
+	})
 
 	go a.emitLoop()
 	return a, nil
@@ -785,7 +791,9 @@ func (c *conn) buildState() State {
 			NoiseSuppression:          c.app.settings.NoiseSuppression,
 			NoiseMode:                 c.app.settings.NoiseMode,
 			AutoGain:                  c.app.engine.AutoGain(),
-			EchoCancellation:          c.app.engine.EchoCancellation(),
+			EchoMode:                  c.app.engine.EchoMode(),
+			EchoActive:                c.app.engine.EchoActive(),
+			OnSpeakers:                c.app.engine.OnSpeakers(),
 			EchoCancellationAvailable: audio.EchoCancellationAvailable(),
 			NormalizeVoices:           c.app.engine.NormalizeVoices(),
 			MicTest:                   c.app.engine.MicTest(),
@@ -1031,17 +1039,20 @@ type Settings struct {
 
 	// VADFloor: sensibilidade da detecção de voz — o nível que a voz precisa
 	// atingir para abrir o microfone. 0 = sem piso.
-	VADFloor         float64        `json:"vadFloor"`
-	VADMode          string         `json:"vadMode"`
-	NoiseSuppression bool           `json:"noiseSuppression"` // ligada ou desligada
-	NoiseMode        string         `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
-	AutoGain         bool           `json:"autoGain"`
-	EchoCancellation bool           `json:"echoCancellation"`
-	NormalizeVoices  bool           `json:"normalizeVoices"`
-	SoundboardVolume float64        `json:"soundboardVolume"`
-	Sounds           []SoundSetting `json:"sounds"`
-	NotifySounds     bool           `json:"notifySounds"`
-	NotifyPack       string         `json:"notifyPack"`
+	VADFloor         float64 `json:"vadFloor"`
+	VADMode          string  `json:"vadMode"`
+	NoiseSuppression bool    `json:"noiseSuppression"` // ligada ou desligada
+	NoiseMode        string  `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
+	AutoGain         bool    `json:"autoGain"`
+	EchoMode         string  `json:"echoMode"` // auto (com alto-falantes) | on | off
+	// Até a versão 1.2.0 só havia ligado ou desligado, e desligado era o padrão.
+	// Só é lido, para quem tinha ligado continuar com ele.
+	OldEchoCancellation bool           `json:"echoCancellation,omitempty"`
+	NormalizeVoices     bool           `json:"normalizeVoices"`
+	SoundboardVolume    float64        `json:"soundboardVolume"`
+	Sounds              []SoundSetting `json:"sounds"`
+	NotifySounds        bool           `json:"notifySounds"`
+	NotifyPack          string         `json:"notifyPack"`
 
 	AutoReconnect bool               `json:"autoReconnect"`
 	Bookmarks     []Bookmark         `json:"bookmarks"`
@@ -1129,6 +1140,14 @@ func loadSettings(path string) Settings {
 	if s.NoiseMode != audio.NoiseClassic {
 		s.NoiseMode = audio.NoiseNeural
 	}
+	if s.EchoMode != audio.EchoOn && s.EchoMode != audio.EchoOff {
+		if s.EchoMode == "" && s.OldEchoCancellation {
+			s.EchoMode = audio.EchoOn
+		} else {
+			s.EchoMode = audio.EchoAuto
+		}
+	}
+	s.OldEchoCancellation = false
 	return s
 }
 

@@ -152,7 +152,9 @@ type AudioDTO struct {
 	NoiseSuppression          bool    `json:"noiseSuppression"`
 	NoiseMode                 string  `json:"noiseMode"` // tipo da supressão: neural (RNNoise) | classic
 	AutoGain                  bool    `json:"autoGain"`
-	EchoCancellation          bool    `json:"echoCancellation"`
+	EchoMode                  string  `json:"echoMode"`   // auto | on | off
+	EchoActive                bool    `json:"echoActive"` // o eco está sendo cancelado agora
+	OnSpeakers                bool    `json:"onSpeakers"` // o som sai por alto-falantes, até onde dá para saber
 	EchoCancellationAvailable bool    `json:"echoCancellationAvailable"`
 	NormalizeVoices           bool    `json:"normalizeVoices"`
 	MicTest                   bool    `json:"micTest"`
@@ -473,12 +475,13 @@ func (api *API) SetNormalizeVoices(on bool) {
 	api.app.updateSettings(func(s *Settings) { s.NormalizeVoices = on })
 }
 
-// SetEchoCancellation liga o processamento de voz do macOS. Se o sistema
-// recusar, volta ao áudio padrão e devolve o motivo.
-func (api *API) SetEchoCancellation(on bool) error {
-	err := api.app.engine.SetEchoCancellation(on)
-	applied := api.app.engine.EchoCancellation()
-	api.app.updateSettings(func(s *Settings) { s.EchoCancellation = applied })
+// SetEchoMode escolhe quando usar o cancelamento de eco do macOS: "auto" (com
+// alto-falantes), "on" ou "off". Se o sistema recusar, o áudio segue sem ele e
+// volta o motivo.
+func (api *API) SetEchoMode(mode string) error {
+	err := api.app.engine.SetEchoMode(mode)
+	mode = api.app.engine.EchoMode()
+	api.app.updateSettings(func(s *Settings) { s.EchoMode = mode })
 	if err != nil {
 		api.c.addLog("warn", err.Error())
 	}

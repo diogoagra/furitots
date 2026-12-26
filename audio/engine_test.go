@@ -122,7 +122,7 @@ func eachNoiseMode(t *testing.T, fn func(t *testing.T, mode string)) {
 // atraso de decisão).
 func runTx(e *Engine, in []float64) []float64 {
 	e.SetMicTest(true)
-	delay := lookahead*FrameSize + NoiseDelay(e.NoiseMode())
+	delay := lookahead*FrameSize + NoiseDelay
 	out := make([]float64, 0, len(in)+delay)
 	pcm := make([]int16, FrameSize)
 	play := make([]int16, FrameSize)
@@ -169,13 +169,13 @@ func TestLevelGateAndEndMarker(t *testing.T) {
 		t.Fatalf("silêncio não deve transmitir, enviou %d", f)
 	}
 	e.txFrame(sine(FrameSize, 440, 8000, &phase))
-	for i := 0; i < levelHangover+lookahead+12; i++ {
+	for i := 0; i < holdFrames+lookahead+12; i++ {
 		e.txFrame(silence)
 	}
 	f, ends := c.get()
 	// 3 quadros de antecipação + o do tom (que vaza 10 ms para o seguinte por
 	// causa da supressão) + a cauda.
-	if want := lookahead + 1 + levelHangover; f < want || f > want+2 {
+	if want := lookahead + 1 + holdFrames; f < want || f > want+2 {
 		t.Errorf("enviou %d quadros, esperado entre %d e %d", f, want, want+2)
 	}
 	if ends != 1 {
@@ -242,13 +242,13 @@ func testAutoVADOpensOnlyOnVoice(t *testing.T, mode string) {
 	if e.VoiceProbability() < 0.5 {
 		t.Errorf("probabilidade de voz baixa durante a fala: %.2f", e.VoiceProbability())
 	}
-	for i := 0; i < 60; i++ {
+	for i := 0; i < holdFrames+20; i++ {
 		e.txFrame(noise())
 	}
 	f, ends := c.get()
-	// 1 s de voz + fim de palavra (120 ms) + espera (300 ms)
-	if f < 62 || f > 78 {
-		t.Errorf("enviou %d quadros para 1 s de voz; esperado ~71", f)
+	// 1 s de voz + 1 s com o microfone ainda aberto
+	if want := 50 + holdFrames; f < want-9 || f > want+7 {
+		t.Errorf("enviou %d quadros para 1 s de voz; esperado ~%d", f, want)
 	}
 	if ends != 1 {
 		t.Errorf("esperado 1 fim de fala, veio %d", ends)
@@ -401,7 +401,7 @@ func traceTx(e *Engine, in []float64) (weight []float64, lag []int, sent []float
 	last := -2
 	e.onQueue = func(seq int, whole bool, audio []float64) {
 		// o quadro seq leva a entrada a partir de seq*960 menos o atraso da supressão
-		base := seq*FrameSize - NoiseDelay(e.NoiseMode())
+		base := seq*FrameSize - NoiseDelay
 		for i := 0; i < FrameSize; i++ {
 			if idx := base + i; idx >= 0 && idx < len(in) {
 				w := 1.0
@@ -1047,7 +1047,7 @@ func TestNotificationHoldLearnsHeadphones(t *testing.T) {
 	if got := r.e.coupling.Load(); got != couplingHeard {
 		t.Fatalf("depois de trocar para caixas de som deveria reaprender (estado %d)", got)
 	}
-	r.run(10, nil) // o primeiro aviso foi transmitido: deixa a transmissão dele acabar (cauda + espera)
+	r.run(holdFrames+10, nil) // o primeiro aviso foi transmitido: deixa a transmissão dele acabar
 	before = r.sent()
 	r.e.PlayLocal(noticeClip())
 	r.run(whole, nil)
@@ -1514,7 +1514,7 @@ func TestNoiseSuppressionAndTransparency(t *testing.T) {
 			fr[i] = rng.NormFloat64() * 1200
 		}
 		in := rmsFloat(fr)
-		feat := p.Process(fr, NoiseClassic, false)
+		feat := p.Process(fr, NoiseClassic)
 		if f >= 100 {
 			inE += in
 			outE += rmsFloat(fr)
@@ -1532,7 +1532,7 @@ func TestNoiseSuppressionAndTransparency(t *testing.T) {
 	// Voz limpa: passa praticamente igual e é reconhecida como voz.
 	p = NewVoiceProcessor()
 	for f := 0; f < 25; f++ {
-		p.Process(ambient(rng), NoiseClassic, false)
+		p.Process(ambient(rng), NoiseClassic)
 	}
 	v := &voiceSynth{f0: 140, amp: 5000}
 	inE, outE = 0, 0
@@ -1540,7 +1540,7 @@ func TestNoiseSuppressionAndTransparency(t *testing.T) {
 	for f := 0; f < 150; f++ {
 		fr := v.next(FrameSize)
 		in := rmsFloat(fr)
-		feat := p.Process(fr, NoiseClassic, false)
+		feat := p.Process(fr, NoiseClassic)
 		if f >= 20 {
 			inE += in
 			outE += rmsFloat(fr)
@@ -1562,16 +1562,21 @@ func TestNoiseSuppressionAndTransparency(t *testing.T) {
 func TestAutoGainAndLimiter(t *testing.T) {
 	level := func(amp float64) (rmsOut, peak float64) {
 		p := NewVoiceProcessor()
+		gain := newMicGain()
 		lim := newLimiter(30000, 80)
 		rng := rand.New(rand.NewSource(6))
 		for f := 0; f < 25; f++ {
-			p.Process(ambient(rng), NoiseClassic, true)
+			fr := ambient(rng)
+			p.Process(fr, NoiseClassic)
+			gain.learn(rmsFloat(fr), false)
 		}
-		v := &voiceSynth{f0: 150, amp: amp}
+		v := &voiceSynth{f0: 220, amp: amp} // um tom que a rede reconhece como voz
 		n := 0
 		for f := 0; f < 300; f++ { // 6 s
 			fr := v.next(FrameSize)
-			p.Process(fr, NoiseClassic, true)
+			p.Process(fr, NoiseClassic)
+			gain.learn(rmsFloat(fr), true)
+			gain.apply(fr, true, true)
 			lim.run(fr)
 			if f >= 200 {
 				rmsOut += rmsFloat(fr)
@@ -1587,10 +1592,9 @@ func TestAutoGainAndLimiter(t *testing.T) {
 	normal, _ := level(5000)
 	loud, peak := level(30000)
 	t.Logf("nível de saída — voz baixa %.0f, normal %.0f, muito alta %.0f (pico %.0f)", quiet, normal, loud, peak)
-	// amp 900 dá ~-30 dB: o ganho máximo (+15 dB) ainda deixa abaixo do alvo,
-	// mas tem de subir bastante em relação à entrada.
-	if quiet < 1000 {
-		t.Errorf("voz baixa não foi amplificada o bastante: %.0f", quiet)
+	// A voz 15 dB mais baixa sai quase com o mesmo volume da normal.
+	if quiet < 0.7*normal {
+		t.Errorf("voz baixa não foi amplificada o bastante: %.0f vs %.0f", quiet, normal)
 	}
 	if loud > normal*2.2 {
 		t.Errorf("voz alta não foi contida: %.0f vs %.0f", loud, normal)
