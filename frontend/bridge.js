@@ -54,6 +54,15 @@
     else window.open(url, '_blank', 'noopener,noreferrer');
   }
 
+  // copy põe um texto na área de transferência; devolve se deu certo.
+  async function copy(text) {
+    try {
+      if (window.runtime && typeof window.runtime.ClipboardSetText === 'function') return (await window.runtime.ClipboardSetText(text)) !== false;
+      await navigator.clipboard.writeText(text);
+      return true;
+    } catch (e) { return false; }
+  }
+
   async function init() {
     if (!forceMock) {
       const root = await waitForApi(inWails() ? 5000 : 0);
@@ -65,13 +74,14 @@
           forTab: (id) => apiFor(root, () => id),
           on(name, cb) { window.runtime.EventsOn(name, cb); },
           openURL: openExternal,
+          copy,
         };
         bridge.api = apiFor(root, () => bridge.tab);
         return bridge;
       }
     }
     const mock = createMock(params);
-    const bridge = { isMock: true, missingBackend: !forceMock && inWails(), tab: 0, forTab: (id) => mock.apiFor(() => id), on: mock.on, openURL: openExternal };
+    const bridge = { isMock: true, missingBackend: !forceMock && inWails(), tab: 0, forTab: (id) => mock.apiFor(() => id), on: mock.on, openURL: openExternal, copy };
     bridge.api = mock.apiFor(() => bridge.tab);
     return bridge;
   }
@@ -210,17 +220,6 @@
     let identDefault = 'i1', identActive = 'i1', identSeq = 1; // identActive: a da aba carregada
     const findIdent = (id) => identities.find((x) => x.id === id);
     const fakeUid = () => Array.from({ length: 27 }, () => 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/'[Math.floor(Math.random() * 64)]).join('') + '=';
-    const groups = {
-      server: [
-        { id: 6, name: 'Server Admin', iconId: 300, type: 1 }, { id: 7, name: 'Normal', iconId: 0, type: 1 },
-        { id: 8, name: 'Guest', iconId: 0, type: 1 }, { id: 9, name: 'VIP', iconId: 7654321, type: 1 },
-        { id: 2, name: 'Admin Server Query', iconId: 500, type: 2 },
-      ],
-      channel: [
-        { id: 5, name: 'Channel Admin', iconId: 100, type: 1 }, { id: 6, name: 'Operator', iconId: 200, type: 1 },
-        { id: 7, name: 'Voice', iconId: 600, type: 1 }, { id: 8, name: 'Guest', iconId: 0, type: 1 },
-      ],
-    };
     let bookmarks = [
       { id: 'b1', name: 'Servidor da galera', host: 'ts.exemplo.com', nickname: 'Furico Caolho', defaultChannel: 'Counter-Strike' },
       { id: 'b2', name: 'Teste local', host: 'localhost', nickname: 'Furico Caolho', defaultChannel: '' },
@@ -233,16 +232,6 @@
     let whisper = { kind: '', id: 0, name: '' }, talkRequested = false;
     let chanPw = {}; // senhas de canais criados/editados aqui; os demais usam 1234 (por servidor: ver enter)
     const pwOf = (c) => (chanPw[c.id] != null ? chanPw[c.id] : '1234');
-    const perm = (name, value, negated, skip) => ({ name, value, negated: !!negated, skip: !!skip });
-    const perms = {
-      'server:6': [perm('b_client_ignore_antiflood', 1, false, true), perm('b_virtualserver_modify_name', 1), perm('i_client_ban_power', 75),
-        perm('i_client_kick_from_server_power', 75), perm('i_client_move_power', 75), perm('i_group_modify_power', 75)],
-      'server:7': [perm('b_channel_create_temporary', 1), perm('i_channel_join_power', 10), perm('i_client_poke_power', 25)],
-      'server:8': [perm('b_channel_create_temporary', 1), perm('b_client_server_textmessage_send', 1, true), perm('i_channel_join_power', 0)],
-      'server:9': [perm('b_client_use_priority_speaker', 1), perm('i_icon_id', 7654321)],
-      'channel:5': [perm('i_channel_modify_power', 70), perm('i_client_kick_from_channel_power', 50), perm('i_client_talk_power', 100, false, true)],
-      'channel:7': [perm('i_client_talk_power', 50)],
-    };
     const NOW = Math.floor(Date.now() / 1000);
     const FILES_A = {
       3: {
@@ -284,7 +273,7 @@
     function ch(id, parentId, depth, name, extra) {
       return Object.assign({
         id, parentId, depth, name, topic: '', description: '', codec: 4, codecQuality: 6, maxClients: -1,
-        isDefault: false, hasPassword: false, isPermanent: true, isSemiPermanent: false, neededTalkPower: 0,
+        isDefault: false, hasPassword: false, isPermanent: true, isSemiPermanent: false, neededTalkPower: 0, iconId: 0, bannerUrl: '', bannerMode: 0, maxFamilyClients: -2,
       }, extra || {});
     }
     function cl(id, channelId, nickname, extra) {
@@ -331,10 +320,12 @@
       5: { version: '3.6.2 [Stable]', platform: 'Linux', connectedSince: Date.now() - 3 * 3600 * 1000 },
       6: { version: '3.6.1 [Stable]', platform: 'iOS', connectedSince: Date.now() - 8 * 3600 * 1000 },
     };
+    // admin: grupos, permissões, configurações, ícones, pessoas… (mock-admin.js)
     const SERVERS = {
-      a: { descriptions: DESCRIPTIONS_A, details: CLIENT_DETAILS_A, files: FILES_A, chanPw: {} },
-      b: { descriptions: DESCRIPTIONS_B, details: CLIENT_DETAILS_B, files: {}, chanPw: {} },
+      a: { descriptions: DESCRIPTIONS_A, details: CLIENT_DETAILS_A, files: FILES_A, chanPw: {}, admin: window.FuritoMockAdmin.server('a') },
+      b: { descriptions: DESCRIPTIONS_B, details: CLIENT_DETAILS_B, files: {}, chanPw: {}, admin: window.FuritoMockAdmin.server('b') },
     };
+    let groups = SERVERS.a.admin.groups;
     let DESCRIPTIONS = DESCRIPTIONS_A, CLIENT_DETAILS = CLIENT_DETAILS_A; // os do servidor da aba carregada
     // endereços que começam com "outro" ou "escritorio" levam ao segundo servidor
     const serverFor = (host) => (/^(outro|escritorio)\b/i.test(String(host)) ? SERVERS.b : SERVERS.a);
@@ -435,7 +426,7 @@
     }
     function useServer(srv) {
       T.srv = srv;
-      DESCRIPTIONS = srv.descriptions; CLIENT_DETAILS = srv.details; files = srv.files; chanPw = srv.chanPw;
+      DESCRIPTIONS = srv.descriptions; CLIENT_DETAILS = srv.details; files = srv.files; chanPw = srv.chanPw; groups = srv.admin.groups;
     }
     // o resumo das abas, como o backend o manda para a barra de abas
     function tabsSummary() {
@@ -487,6 +478,7 @@
       st.images = { mode: imagesCfg.mode, trusted: imagesCfg.trusted };
       st.screen = { iceServers: [], relayOnly: screenCfg.relayOnly, warned: screenCfg.warned, nativeCapture: false, stunUrl: screenCfg.stunUrl, turnUrl: screenCfg.turnUrl, turnUser: screenCfg.turnUser, hasTurn: !!screenCfg.turnUrl };
       st.groups = groups;
+      if (on) Object.assign(st.server, T.srv.admin.serverFields());
       st.bookmarks = bookmarks;
       st.hotkeys = hotkeys;
       st.autoReconnect = autoReconnect;
@@ -584,6 +576,9 @@
       c.codec = Number(spec.codec) === 5 ? 5 : 4;
       c.codecQuality = Math.max(0, Math.min(10, Number(spec.codecQuality) || 0));
       c.neededTalkPower = Math.max(0, Number(spec.neededTalkPower) || 0);
+      if (spec.bannerUrl != null) c.bannerUrl = String(spec.bannerUrl);
+      if (spec.bannerMode != null) c.bannerMode = Number(spec.bannerMode);
+      if (spec.maxFamilyClients != null) c.maxFamilyClients = Number(spec.maxFamilyClients);
       if (spec.isDefault) { st.channels.forEach((x) => { x.isDefault = false; }); c.isDefault = true; }
     }
     function fileAccess(channelId, password) {
@@ -1318,29 +1313,6 @@
         pushState();
         return ok(null);
       },
-      GetGroupPermissions(kind, groupId) {
-        if (st.status !== 'connected') return fail('não conectado');
-        if (!(groups[kind] || []).some((g) => g.id === groupId)) return fail('grupo inexistente');
-        return ok(perms[kind + ':' + groupId] || []);
-      },
-      SetGroupPermission(kind, groupId, name, value, negated, skip) {
-        if (st.status !== 'connected') return fail('não conectado');
-        if (!(groups[kind] || []).some((g) => g.id === groupId)) return fail('grupo inexistente');
-        name = String(name || '');
-        if (!/^[bi]_[a-z0-9_]+$/.test(name)) return fail('permissão desconhecida: ' + name);
-        const list = perms[kind + ':' + groupId] || (perms[kind + ':' + groupId] = []);
-        const item = { name, value: Math.round(Number(value) || 0), negated: !!negated, skip: !!skip };
-        const at = list.findIndex((p) => p.name === name);
-        if (at === -1) list.push(item); else list[at] = item;
-        list.sort((a, b) => a.name.localeCompare(b.name));
-        return ok(null);
-      },
-      RemoveGroupPermission(kind, groupId, name) {
-        const key = kind + ':' + groupId;
-        perms[key] = (perms[key] || []).filter((p) => p.name !== name);
-        return ok(null);
-      },
-
       ListChannelFiles(channelId, path, password) {
         const err = fileAccess(channelId, password);
         if (err) return fail(err);
@@ -1539,6 +1511,11 @@
         return ok(null);
       },
     };
+
+    Object.assign(api, window.FuritoMockAdmin.methods({
+      st: () => st, admin: () => T.srv.admin, tab: () => T.id, ok, fail, emit, pushState, refreshGroups, findClient, findChannel, SELF_ID,
+      hostMessage: (m) => emit('hostMessage', Object.assign({ tab: T.id, server: st.server.name }, m)),
+    }));
 
     // apiFor devolve a API presa a uma aba: tab() diz o número dela na hora da
     // chamada (0 = a que está à vista), como Bridge.Call no app de verdade.

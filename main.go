@@ -204,6 +204,7 @@ func buildMenu(app *backend.App) *menu.Menu {
 	conn.AddText("Aba anterior", keys.Combo("[", keys.CmdOrCtrlKey, keys.ShiftKey), action("prevTab"))
 	conn.AddText("Fechar aba", keys.Combo("w", keys.CmdOrCtrlKey, keys.ShiftKey), action("closeTab"))
 	conn.AddSeparator()
+	conn.AddText("Administrar servidor…", nil, action("admin"))
 	conn.AddText("Favoritos…", keys.CmdOrCtrl("b"), action("bookmarks"))
 	conn.AddText("Scripts…", keys.Combo("j", keys.CmdOrCtrlKey, keys.ShiftKey), action("scripts"))
 	conn.AddText("Ajustes…", keys.CmdOrCtrl(","), action("settings"))
