@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -26,8 +27,31 @@ type GroupEntry struct {
 	Name   string `json:"name"`
 	IconID uint32 `json:"iconId"`
 	Type   int    `json:"type"` // 1 = normal (atribuível)
+
+	SortID   int `json:"sortId"`
+	NameMode int `json:"nameMode"` // nome do grupo na árvore: 0 = não, 1 = antes do apelido, 2 = depois
+	// Poder que o servidor exige para modificar o grupo, pôr alguém nele e tirar.
+	NeededModify int `json:"neededModify"`
+	NeededAdd    int `json:"neededAdd"`
+	NeededRemove int `json:"neededRemove"`
 }
 
+func groupEntries(groups map[int]ts3.GroupInfo) []GroupEntry {
+	out := make([]GroupEntry, 0, len(groups))
+	for id, g := range groups {
+		out = append(out, GroupEntry{ID: id, Name: g.Name, IconID: g.IconID, Type: g.Type, SortID: g.SortID, NameMode: g.NameMode,
+			NeededModify: g.NeededModify, NeededAdd: g.NeededAdd, NeededRemove: g.NeededRemove})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].SortID != out[j].SortID {
+			return out[i].SortID < out[j].SortID
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// GroupsDTO traz os grupos na ordem definida pelo servidor.
 type GroupsDTO struct {
 	Server  []GroupEntry `json:"server"`
 	Channel []GroupEntry `json:"channel"`
@@ -88,6 +112,11 @@ type ChannelSpec struct {
 	CodecQuality      int    `json:"codecQuality"`
 	NeededTalkPower   int    `json:"neededTalkPower"`
 	IsDefault         bool   `json:"isDefault"`
+
+	// Quem não manda estes campos não mexe neles.
+	BannerURL        *string `json:"bannerUrl"`
+	BannerMode       *int    `json:"bannerMode"`
+	MaxFamilyClients *int    `json:"maxFamilyClients"` // -1 = sem limite, -2 = o do canal pai
 }
 
 func (s ChannelSpec) toTS3() (ts3.ChannelSpec, error) {
@@ -113,6 +142,7 @@ func (s ChannelSpec) toTS3() (ts3.ChannelSpec, error) {
 		Permanent: s.Kind == "permanent", SemiPermanent: s.Kind == "semi",
 		MaxClients: s.MaxClients, Codec: codec, CodecQuality: quality,
 		NeededTalkPower: s.NeededTalkPower, IsDefault: s.IsDefault,
+		BannerURL: s.BannerURL, BannerMode: s.BannerMode, MaxFamilyClients: s.MaxFamilyClients,
 	}, nil
 }
 
@@ -359,30 +389,6 @@ func (api *API) EditChannel(channelID int, spec ChannelSpec) error {
 
 func (api *API) DeleteChannel(channelID int) error {
 	return api.c.client.DeleteChannel(channelID)
-}
-
-func (api *API) GetGroupPermissions(kind string, groupID int) ([]PermDTO, error) {
-	perms, err := api.c.client.GroupPermissions(kind == "server", groupID)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]PermDTO, 0, len(perms))
-	for _, p := range perms {
-		out = append(out, PermDTO{Name: p.Name, Value: p.Value, Negated: p.Negated, Skip: p.Skip})
-	}
-	return out, nil
-}
-
-func (api *API) SetGroupPermission(kind string, groupID int, name string, value int, negated, skip bool) error {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return errors.New("informe o nome da permissão")
-	}
-	return api.c.client.SetGroupPermission(kind == "server", groupID, ts3.Permission{Name: name, Value: value, Negated: negated, Skip: skip})
-}
-
-func (api *API) RemoveGroupPermission(kind string, groupID int, name string) error {
-	return api.c.client.RemoveGroupPermission(kind == "server", groupID, name)
 }
 
 // ---------------------------------------------------------------- arquivos do canal

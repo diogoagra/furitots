@@ -80,8 +80,11 @@
   fala em um, escolhido por você.
 - Várias identidades (importa as do TeamSpeak 3), favoritos, reconexão
   automática, sussurro para um cliente ou um canal.
-- Moderação e administração: mover, expulsar, banir, cutucar, dar a palavra;
-  criar e editar canais; grupos e permissões; arquivos do canal.
+- Moderação: mover, expulsar, banir, cutucar, dar a palavra; criar, editar e
+  arrastar canais; arquivos do canal.
+- **Administração do servidor numa janela só**: configurações, grupos,
+  permissões explicadas em português, quem pode o quê em cada canal, ícones,
+  pessoas, banimentos, chaves de privilégio, reclamações e registro.
 - Atalhos globais de teclado, que funcionam com o app em segundo plano.
 - Ícone na barra de menus (macOS) ou na bandeja (Windows): mostra o estado do
   microfone, tem os controles principais e mantém o app aberto com a janela
@@ -254,7 +257,7 @@ microfone → passa-altas → supressão de ruído → detecção de voz → gan
 | Guia | Conteúdo |
 |---|---|
 | [Áudio](docs/audio.md) | Supressão de ruído, detecção de voz, vozes, soundboard, avisos e como medir cada parte |
-| [Uso diário e administração](docs/uso.md) | Atalhos, identidades, moderação, ícones e avatares, onde ficam os dados |
+| [Uso diário e administração](docs/uso.md) | Atalhos, identidades, moderação, administração do servidor, ícones e avatares, onde ficam os dados |
 | [Compartilhamento de tela](docs/compartilhamento-de-tela.md) | Como funciona, privacidade e limites |
 | [Scripts](docs/scripts.md) | A API das automações e o que protege o sistema delas |
 | [Segurança](docs/seguranca.md) | De quem o app se defende, como, e o que fica de fora |

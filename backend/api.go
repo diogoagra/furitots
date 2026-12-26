@@ -52,6 +52,21 @@ type ServerDTO struct {
 	UID            string `json:"uid"`
 	BannerURL      string `json:"bannerUrl"`
 	BannerLink     string `json:"bannerLink"`
+	IconID         uint32 `json:"iconId"`
+
+	// Botão do servidor: imagem, dica e endereço.
+	ButtonURL     string `json:"buttonUrl"`
+	ButtonTooltip string `json:"buttonTooltip"`
+	ButtonLink    string `json:"buttonLink"`
+
+	// Grupos dados a quem entra e a quem cria um canal (0 = o servidor não disse).
+	DefaultServerGroup       int `json:"defaultServerGroup"`
+	DefaultChannelGroup      int `json:"defaultChannelGroup"`
+	DefaultChannelAdminGroup int `json:"defaultChannelAdminGroup"`
+
+	// PermsRev muda quando as nossas permissões mudam: é hora de pedi-las de
+	// novo (GetOwnPermissions).
+	PermsRev int `json:"permsRev"`
 }
 
 type SelfDTO struct {
@@ -88,6 +103,10 @@ type ChannelDTO struct {
 	NeededTalkPower int    `json:"neededTalkPower"`
 	IconID          uint32 `json:"iconId"`
 	IsTemporary     bool   `json:"isTemporary"`
+
+	BannerURL        string `json:"bannerUrl"`
+	BannerMode       int    `json:"bannerMode"`       // 0 = tamanho original, 1 = esticar, 2 = manter a proporção
+	MaxFamilyClients int    `json:"maxFamilyClients"` // somando os subcanais: -1 = sem limite, -2 = o do canal pai
 }
 
 type GroupDTO struct {

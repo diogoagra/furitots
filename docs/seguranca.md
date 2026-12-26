@@ -84,6 +84,21 @@ Isso limita o estrago, mas um script ligado **age em seu nome**: lê as
 mensagens que você recebe (inclusive as privadas) e pode mandar mensagens a
 qualquer pessoa do servidor. Só ligue código que você entende.
 
+### Administração do servidor
+
+- **Segredos.** Chaves de privilégio e senhas temporárias chegam do servidor em
+  texto puro. Não vão para o registro do app nem para o disco, e na janela só
+  aparecem com um clique. O último IP das pessoas segue a mesma regra na tela.
+- **Uma mudança não vai parar no servidor errado.** A janela fica presa à aba em
+  que foi aberta e fecha se a conexão dela acaba.
+- **Scripts não alcançam nada disso**: continuam só com a moderação que o
+  usuário liberar.
+- **O aviso, o botão e os banners do servidor são conteúdo de terceiros**: o
+  aviso mostra imagens como links, e as dos banners e do botão só carregam
+  conforme Ajustes → Privacidade → *Imagens de fora*.
+- **Imagens enviadas como ícone** são conferidas e reduzidas no computador
+  antes do envio, com limite de tamanho e de pontos.
+
 ### Arquivos locais e o app em si
 
 - A janela não lê nem grava arquivos por conta própria: abrir, salvar e

@@ -6,8 +6,13 @@ O que o app ainda não faz ou faz com ressalvas. O que está planejado fica em
 - O servidor não é autenticado pelo app (o cliente oficial também não guarda
   a identidade dos servidores): quem está no caminho da rede no momento da
   conexão consegue se passar por ele. Ver [seguranca.md](seguranca.md).
-- Sem definir o próprio avatar e sem lista de banimentos; permissões só por
-  grupo (não por canal ou por cliente).
+- Sem definir o próprio avatar e sem mensagens para quem está desconectado.
+- Administração do servidor: conferida só em TeamSpeak 6 (6.0.0-beta15.1). Num
+  servidor TeamSpeak 3 os comandos devem ser os mesmos, mas isso não foi
+  testado, e lá o que você não pode fazer não aparece esmaecido: você descobre
+  pela recusa. No TeamSpeak 6 também há permissões que o servidor não informa
+  (por exemplo, procurar pessoas e quase todos os "poderes" contra outra
+  pessoa); elas ficam acesas.
 - Vários servidores (abas): fala-se em um servidor por vez; mutar o microfone,
   mutar os alto-falantes e o status ausente valem para todos de uma vez (por
   servidor só há "silenciar esta aba"); no máximo 8 abas; as abas não são
@@ -35,7 +40,6 @@ O que o app ainda não faz ou faz com ressalvas. O que está planejado fica em
 - O que se parece com voz passa pela supressão neural e abre o microfone: tosse, espirro, risada, cachorro, choro de bebê, e a fala de outras pessoas (TV, alguém conversando no cômodo, a voz dos outros saindo pela caixa de som). Para a rede do RNNoise isso é fala; só as vozes bem fracas são seguradas. Com gente falando por perto, use "Calibrar com a minha voz" no painel do microfone: o que chegar bem mais fraco que a sua voz deixa de abrir o microfone (uma voz de fundo 20 dB abaixo da sua quase não abre mais; a 10 dB, quase não muda). O que abre o microfone por engano o mantém aberto por pelo menos 1 s. O que estiver tão alto quanto você só "Apertar para falar" resolve.
 - Ao distribuir o app, o aviso de licença do RNNoise (BSD) precisa ir junto: os scripts o põem dentro do `.app` (`Contents/Resources/licencas`) e, no Windows, na pasta `build/bin/licencas`, que deve acompanhar o `.exe`.
 - O soundboard não traz sons prontos: gravações de meme têm dono e não podem vir junto com o app.
-- Ícone de canal (`channel_icon_id`) é lido, mas ainda não foi confirmado contra um servidor real.
 - O app de `make mac` depende do `libopus`/`libopusfile` do Homebrew e só roda no Mac em que foi gerado; para levar a outro Mac, `make mac-dist` põe as bibliotecas dentro dele.
 - Fone Bluetooth usado também como microfone: ao abrir o microfone do fone, o macOS o passa para o modo de chamada e todo o som fica com qualidade de telefone. É do Bluetooth, não do app; para manter a qualidade, escolha outro microfone em Ajustes → Áudio.
 - Compartilhamento de tela: só entre clientes Furito (não é compatível com o do cliente TeamSpeak 6), sem áudio do sistema, e a conexão direta revela o IP entre os participantes (ver a seção própria).

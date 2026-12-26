@@ -124,7 +124,7 @@ func fuzzSession(t testing.TB) (*Client, *session) {
 func FuzzHandleCommand(f *testing.F) {
 	names := []string{
 		"initivexpand2", "initivexpand", "notifystartdownload", "notifystartupload", "notifystatusfiletransfer",
-		"error", "initserver", "notifyserveredited", "channellist", "notifychannelcreated", "channellistfinished",
+		"error", "initserver", "notifyserveredited", "notifyserverupdated", "channellist", "notifychannelcreated", "channellistfinished",
 		"notifychanneledited", "notifychanneldescriptionchanged", "notifychannelmoved", "notifychanneldeleted",
 		"notifycliententerview", "notifyclientleftview", "notifyclientmoved", "notifyclientupdated",
 		"notifyconnectioninfo", "notifyservergrouplist", "notifychannelgrouplist",

@@ -46,9 +46,24 @@ type ServerError struct {
 	ID      int
 	Message string
 	Extra   string
+	// Permission é a permissão que faltou, quando o servidor diz qual foi
+	// ("" = não disse).
+	Permission string
+
+	permID int // o número dela, até o nome ser conhecido (Client.explain)
+}
+
+func serverError(it map[string]string) *ServerError {
+	return &ServerError{ID: atoi(it["id"]), Message: translateError(it["msg"]), Extra: it["extra_msg"], permID: atoi(it["failed_permid"])}
 }
 
 func (e *ServerError) Error() string {
+	if e.Permission != "" {
+		return e.Message + ": " + permissionLabel(e.Permission)
+	}
+	if e.Flood() && retryIn.MatchString(e.Extra) {
+		return e.Message + "; espere " + itoa(int((e.retryIn()+time.Second-1)/time.Second)) + " s"
+	}
 	if e.Extra != "" {
 		return e.Message + " (" + e.Extra + ")"
 	}
