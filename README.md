@@ -54,11 +54,11 @@
   que tira ventilador, digitação e cliques também no meio da fala; a
   supressão espectral clássica continua disponível.
 - **Detecção de voz** que junta a rede neural com medidas de tom e de
-  sustentação: o teclado não abre o microfone, e o começo e o fim das frases
-  chegam inteiros. A sensibilidade se calibra com a sua voz, para a TV ou
+  sustentação: o teclado não abre o microfone, e depois de aberto ele não corta
+  a fala nas pausas. A sensibilidade se calibra com a sua voz, para a TV ou
   quem conversa ao lado não abrir o microfone. Também há ativação por volume
   e apertar para falar.
-- Ganho automático, cancelamento de eco do macOS, volume e "mutar só para
+- Ganho automático, cancelamento de eco nos alto-falantes (macOS), volume e "mutar só para
   mim" por pessoa, nivelamento do volume das outras vozes.
 - **Gravação da conversa** em WAV.
 
@@ -83,6 +83,9 @@
 - Moderação e administração: mover, expulsar, banir, cutucar, dar a palavra;
   criar e editar canais; grupos e permissões; arquivos do canal.
 - Atalhos globais de teclado, que funcionam com o app em segundo plano.
+- Ícone na barra de menus (macOS) ou na bandeja (Windows): mostra o estado do
+  microfone, tem os controles principais e mantém o app aberto com a janela
+  fechada.
 
 **Além do cliente original**
 
@@ -235,13 +238,14 @@ flowchart LR
     BE --> AU["audio/<br>motor de voz"]
     AU --> RN["audio/rnnoise/<br>RNNoise"]
     BE --> HK["hotkey/<br>atalhos globais"]
+    BE --> TR["tray/<br>ícone na barra de menus"]
     BE --> SC["screencap/<br>captura de tela"]
 ```
 
 O caminho da voz, do microfone à rede:
 
 ```
-microfone → passa-altas → supressão de ruído → ganho automático → detecção de voz
+microfone → passa-altas → supressão de ruído → detecção de voz → ganho automático
           → voz modificada → soundboard → limitador → Opus → servidor
 ```
 

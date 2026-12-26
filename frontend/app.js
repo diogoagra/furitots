@@ -302,12 +302,14 @@
       appSite: '',
       platform: '',
       pokePopup: true,
+      tray: false,
+      closeToTray: true,
       images: { mode: 'ask', trusted: false },
       screen: { iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false },
       groups: { server: [], channel: [] },
       bookmarks: [],
       hotkeys: { ptt: '', toggleMute: '', toggleDeafen: '', soundStop: '', global: false, errors: {} },
-      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoCancellation: false, echoCancellationAvailable: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
+      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: false, onSpeakers: false, echoCancellationAvailable: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
     };
   }
   // Uma aba de servidor, como vem no resumo do backend (state.tabs e evento "tabs").
@@ -354,6 +356,8 @@
       appSite: safeUrl(s.appSite) || '',
       platform: s.platform || '',
       pokePopup: s.pokePopup !== false,
+      tray: !!s.tray,
+      closeToTray: s.closeToTray !== false,
       images: { mode: /^(always|never)$/.test((s.images || {}).mode) ? s.images.mode : 'ask', trusted: !!(s.images || {}).trusted },
       screen: Object.assign({ iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false }, s.screen || {}),
       groups: { server: arr(groups.server), channel: arr(groups.channel) },
@@ -1295,12 +1299,16 @@
       ? 'Tira o ruído de fundo e a digitação, também enquanto você fala.'
       : 'Tira só o ruído constante (ventilador, chiado).';
     $('optAGC').checked = au.autoGain !== false;
-    $('optAEC').checked = !!au.echoCancellation;
+    const echoMode = au.echoMode === 'on' || au.echoMode === 'off' ? au.echoMode : 'auto';
+    if (document.activeElement !== $('echoMode')) $('echoMode').value = echoMode;
+    $('echoHint').hidden = au.echoCancellationAvailable === false || echoMode === 'off';
+    $('echoHint').textContent = au.echoActive ? 'Ligado agora: tira do microfone tudo o que o Mac está tocando.'
+      : echoMode === 'auto' ? 'Liga sozinho quando o som sai pelos alto-falantes. Com caixa USB ou Bluetooth, escolha "Sempre".'
+        : 'Entra em ação quando o microfone abre.';
     $('optAECRow').hidden = au.echoCancellationAvailable === false;
-    $('aecHint').hidden = !au.echoCancellation || au.micMode === 'isolation';
-    $('speakerHint').hidden = !!au.echoCancellation || au.echoCancellationAvailable === false ||
-      !/alto-falantes|alto falantes|speaker/i.test(au.outputDevice || '');
-    $('micModeRow').hidden = !au.echoCancellation || !au.micMode;
+    $('aecHint').hidden = !au.echoActive || au.micMode === 'isolation';
+    $('speakerHint').hidden = echoMode !== 'off' || au.echoCancellationAvailable === false || !au.onSpeakers;
+    $('micModeRow').hidden = !au.echoActive || !au.micMode;
     $('micModeName').textContent = MIC_MODE[au.micMode] || 'Padrão';
     $('micModeName').classList.toggle('on', au.micMode === 'isolation');
     $('optNormalize').checked = au.normalizeVoices !== false;
@@ -1782,7 +1790,7 @@
     $('optNS').addEventListener('change', (e) => run('SetNoiseSuppression', [e.target.checked]));
     $('nsMode').addEventListener('change', (e) => run('SetNoiseMode', [e.target.value]));
     $('optAGC').addEventListener('change', (e) => run('SetAutoGain', [e.target.checked]));
-    $('optAEC').addEventListener('change', (e) => run('SetEchoCancellation', [e.target.checked]));
+    $('echoMode').addEventListener('change', (e) => run('SetEchoMode', [e.target.value]));
     $('micModeBtn').addEventListener('click', () => run('ShowMicModes'));
     $('optNotify').addEventListener('change', (e) => run('SetNotifySounds', [e.target.checked]));
     $('notifyPack').addEventListener('change', (e) => run('SetNotifyPack', [e.target.value]));
@@ -3138,7 +3146,6 @@
     const au = state.audio;
     fillDeviceSelect($('setIn'), au.inputDevices, au.inputChoice || '');
     fillDeviceSelect($('setOut'), au.outputDevices, au.outputChoice || '');
-    $('setDevNote').hidden = !au.echoCancellation;
     const mode = au.vadMode === 'level' || au.vadMode === 'ptt' ? au.vadMode : 'auto';
     document.querySelectorAll('input[name="vadModeS"]').forEach((r) => { r.checked = r.value === mode; });
 
@@ -3156,6 +3163,9 @@
 
     $('setReconnect').checked = !!state.autoReconnect;
     $('setPokePopup').checked = state.pokePopup !== false;
+    $('setTraySec').hidden = !state.tray;
+    $('setCloseToTray').checked = state.closeToTray;
+    $('setTrayLabel').textContent = 'Continuar aberto ' + (state.platform === 'darwin' ? 'na barra de menus, no alto da tela' : 'na bandeja do sistema, ao lado do relógio');
     $('setImages').value = (state.images || {}).mode || 'ask';
     const nick = $('setNick');
     if (force || document.activeElement !== nick) nick.value = state.self.nickname || '';
@@ -3209,6 +3219,7 @@
     $('setReconnect').addEventListener('change', (e) => run('SetAutoReconnect', [e.target.checked]));
     $('setImages').addEventListener('change', (e) => run('SetRemoteImages', [e.target.value]));
     $('setPokePopup').addEventListener('change', (e) => run('SetPokePopup', [e.target.checked]));
+    $('setCloseToTray').addEventListener('change', (e) => run('SetCloseToTray', [e.target.checked]));
     const applyNick = () => {
       const name = $('setNick').value.trim();
       if (name.length < 3) { setSettingsNote('O apelido precisa ter pelo menos 3 caracteres.', ''); return; }
@@ -3952,6 +3963,18 @@
         if (openModals.length) topDlg()._dismiss();
         chk('pokeOption', wasOn && quiet && logged && popup, JSON.stringify({ wasOn, quiet, logged, popup }));
       }
+      // fechar a janela: a opção acompanha o estado, e o texto diz onde fica o ícone neste sistema
+      {
+        $('tbSettings').click(); const pane = settingsPane; showSettingsPane('connection'); await wait(20);
+        const box = $('setCloseToTray');
+        const shown = !$('setTraySec').hidden && box.offsetParent !== null && box.checked;
+        const text = $('setTrayLabel').textContent;
+        box.click(); await wait(20);
+        const off = state.closeToTray === false && !box.checked;
+        box.click(); await wait(20);
+        chk('closeToTray', shown && off && state.closeToTray && box.checked && text.includes(state.platform === 'darwin' ? 'barra de menus' : 'bandeja'), JSON.stringify({ shown, off, text }));
+        showSettingsPane(pane); $('setClose').click(); await wait(20);
+      }
       // sobre: botão ao lado dos ajustes, com versão, autor e site; os ajustes não repetem isso
       {
         $('tbAbout').click(); await wait(30);
@@ -3975,6 +3998,18 @@
         await pick('neural');
         const back = state.audio.noiseSuppression === true && state.audio.noiseMode === 'neural' && !$('nsModeRow').hidden;
         chk('noiseMode', start && classic && off && back, JSON.stringify({ start, classic, off, back }));
+      }
+      // cancelamento de eco: automático por padrão; o aviso só aparece desligado nos alto-falantes
+      {
+        const pick = async (value) => { $('echoMode').value = value; $('echoMode').dispatchEvent(new Event('change', { bubbles: true })); await wait(30); };
+        const start = state.audio.echoMode === 'auto' && $('echoMode').value === 'auto' && $('speakerHint').hidden && $('echoHint').textContent.includes('Ligado agora') && !$('micModeRow').hidden;
+        await pick('off');
+        const off = state.audio.echoMode === 'off' && !$('speakerHint').hidden && $('echoHint').hidden && $('micModeRow').hidden;
+        await pick('on');
+        const on = state.audio.echoMode === 'on' && $('speakerHint').hidden && $('echoHint').textContent.includes('Ligado agora');
+        await pick('auto');
+        const back = state.audio.echoMode === 'auto' && $('speakerHint').hidden && !$('echoHint').hidden;
+        chk('echoMode', start && off && on && back, JSON.stringify({ start, off, on, back }));
       }
       // sensibilidade da detecção de voz: o controle, a calibração e os outros modos
       {

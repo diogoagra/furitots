@@ -27,9 +27,11 @@ type State struct {
 	AppAuthor        string             `json:"appAuthor"`
 	AppSite          string             `json:"appSite"` // site do autor
 	Screen           ScreenDTO          `json:"screen"`
-	Platform         string             `json:"platform"`  // darwin | windows | linux
-	PokePopup        bool               `json:"pokePopup"` // cutucadas abrem uma janela (senão, só o som)
-	Images           ImagesDTO          `json:"images"`    // imagens de fora em descrições e no banner
+	Platform         string             `json:"platform"`    // darwin | windows | linux
+	PokePopup        bool               `json:"pokePopup"`   // cutucadas abrem uma janela (senão, só o som)
+	Tray             bool               `json:"tray"`        // há ícone na barra de menus ou na bandeja nesta plataforma
+	CloseToTray      bool               `json:"closeToTray"` // fechar a janela deixa o app aberto nesse ícone
+	Images           ImagesDTO          `json:"images"`      // imagens de fora em descrições e no banner
 	Groups           GroupsDTO          `json:"groups"`
 	Bookmarks        []Bookmark         `json:"bookmarks"`
 	Hotkeys          HotkeysDTO         `json:"hotkeys"`
@@ -152,7 +154,9 @@ type AudioDTO struct {
 	NoiseSuppression          bool    `json:"noiseSuppression"`
 	NoiseMode                 string  `json:"noiseMode"` // tipo da supressão: neural (RNNoise) | classic
 	AutoGain                  bool    `json:"autoGain"`
-	EchoCancellation          bool    `json:"echoCancellation"`
+	EchoMode                  string  `json:"echoMode"`   // auto | on | off
+	EchoActive                bool    `json:"echoActive"` // o eco está sendo cancelado agora
+	OnSpeakers                bool    `json:"onSpeakers"` // o som sai por alto-falantes, até onde dá para saber
 	EchoCancellationAvailable bool    `json:"echoCancellationAvailable"`
 	NormalizeVoices           bool    `json:"normalizeVoices"`
 	MicTest                   bool    `json:"micTest"`
@@ -473,12 +477,13 @@ func (api *API) SetNormalizeVoices(on bool) {
 	api.app.updateSettings(func(s *Settings) { s.NormalizeVoices = on })
 }
 
-// SetEchoCancellation liga o processamento de voz do macOS. Se o sistema
-// recusar, volta ao áudio padrão e devolve o motivo.
-func (api *API) SetEchoCancellation(on bool) error {
-	err := api.app.engine.SetEchoCancellation(on)
-	applied := api.app.engine.EchoCancellation()
-	api.app.updateSettings(func(s *Settings) { s.EchoCancellation = applied })
+// SetEchoMode escolhe quando usar o cancelamento de eco do macOS: "auto" (com
+// alto-falantes), "on" ou "off". Se o sistema recusar, o áudio segue sem ele e
+// volta o motivo.
+func (api *API) SetEchoMode(mode string) error {
+	err := api.app.engine.SetEchoMode(mode)
+	mode = api.app.engine.EchoMode()
+	api.app.updateSettings(func(s *Settings) { s.EchoMode = mode })
 	if err != nil {
 		api.c.addLog("warn", err.Error())
 	}

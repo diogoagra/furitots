@@ -167,7 +167,12 @@
   </select></div>
   <div class="muted-text small hint" id="nsHint"></div>
   <label class="check"><input type="checkbox" id="optAGC"> Ganho automático (nivela a sua voz)</label>
-  <label class="check" id="optAECRow"><input type="checkbox" id="optAEC"> Cancelamento de eco do macOS <span class="muted-text small">(para alto-falantes)</span></label>
+  <div class="micmode" id="optAECRow"><span>Cancelamento de eco:</span><select id="echoMode" aria-label="Cancelamento de eco">
+    <option value="auto">Automático</option>
+    <option value="on">Sempre</option>
+    <option value="off">Desligado</option>
+  </select></div>
+  <div class="muted-text small hint" id="echoHint"></div>
   <div class="warn-text small hint" id="speakerHint" hidden>Você está usando alto-falantes: sem o cancelamento de eco, os outros ouvem de volta o que sai deles (vozes e soundboard).</div>
   <div class="micmode" id="micModeRow" hidden>
     <span>Modo do microfone: <b id="micModeName">Padrão</b></span>
@@ -287,7 +292,6 @@
             <label for="setIn">Microfone:</label><select id="setIn"></select>
             <label for="setOut">Alto-falantes:</label><select id="setOut"></select>
           </div>
-          <div class="set-hint" id="setDevNote">Com o cancelamento de eco ligado, o macOS usa sempre os dispositivos padrão do sistema.</div>
         </div>
         <div class="set-sec">
           <div class="set-title">Quando transmitir</div>
@@ -325,6 +329,11 @@
           <div class="set-title">Conexão</div>
           <label class="check"><input type="checkbox" id="setReconnect"> Reconectar automaticamente se a conexão cair</label>
           <label class="check" title="Desmarcado: a cutucada só toca o aviso sonoro e aparece no registro do servidor."><input type="checkbox" id="setPokePopup"> Abrir uma janela quando alguém me cutucar</label>
+        </div>
+        <div class="set-sec" id="setTraySec" hidden>
+          <div class="set-title">Ao fechar a janela</div>
+          <label class="check"><input type="checkbox" id="setCloseToTray"> <span id="setTrayLabel"></span></label>
+          <div class="set-hint">A conexão e o microfone seguem ligados. Para sair de vez, use “Sair do Furito TS” no menu do ícone.</div>
         </div>
         <div class="set-sec">
           <div class="set-title">Chave de privilégio</div>

@@ -106,7 +106,7 @@
     const settings = { host: 'localhost', nickname: 'Furico Caolho', defaultChannel: '' };
     const audio = {
       effect: 'normal', vadMode: 'auto', vadThreshold: 300, vadFloor: 0, outputVolume: 80, soundboardPlaying: false,
-      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoCancellation: false, echoCancellationAvailable: true,
+      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: true, onSpeakers: true, echoCancellationAvailable: true,
       normalizeVoices: true, micTest: false, micMode: 'standard', soundboardVolume: 80,
       effects: [['normal', 'Normal'], ['grave', 'Voz grave'], ['agudo', 'Voz aguda'], ['monster', 'Monstro'], ['squirrel', 'Esquilo'],
         ['robot', 'Robô'], ['metallic', 'Metálico'], ['radio', 'Rádio'], ['megaphone', 'Megafone'], ['cave', 'Caverna'], ['echo', 'Eco'],
@@ -133,6 +133,7 @@
     const screenCfg = { stunUrl: '', turnUrl: '', turnUser: '', relayOnly: false, warned: params.has('warned') };
     const PEER_ID = 3;
     let pokePopup = true; // cutucadas abrem uma janela (senão, só o som)
+    let closeToTray = true; // fechar a janela deixa o app aberto no ícone
     const imagesCfg = { mode: 'ask', trusted: false }; // imagens de fora: só com clique, até o usuário liberar o servidor
     const UNMUTE_ERR = 'por segurança, um script não liga o microfone nem os alto-falantes: ele só pode mutar; quem desmuta é você';
     const peer = { sharingSid: '', out: null, in: null, received: 0, patternTimer: 0, tab: null }; // tab: a aba em que ele está
@@ -481,6 +482,8 @@
       st.appSite = 'https://diogoagra.dev';
       st.platform = params.get('platform') || 'darwin';
       st.pokePopup = pokePopup;
+      st.tray = true;
+      st.closeToTray = closeToTray;
       st.images = { mode: imagesCfg.mode, trusted: imagesCfg.trusted };
       st.screen = { iceServers: [], relayOnly: screenCfg.relayOnly, warned: screenCfg.warned, nativeCapture: false, stunUrl: screenCfg.stunUrl, turnUrl: screenCfg.turnUrl, turnUser: screenCfg.turnUser, hasTurn: !!screenCfg.turnUrl };
       st.groups = groups;
@@ -888,7 +891,7 @@
       SetNoiseSuppression(on) { audio.noiseSuppression = !!on; pushState(); return ok(null); },
       SetNoiseMode(mode) { audio.noiseMode = mode === 'classic' ? 'classic' : 'neural'; pushState(); return ok(null); },
       SetAutoGain(on) { audio.autoGain = !!on; pushState(); return ok(null); },
-      SetEchoCancellation(on) { audio.echoCancellation = !!on; pushState(); return ok(null); },
+      SetEchoMode(mode) { audio.echoMode = mode; audio.echoActive = mode === 'on' || (mode === 'auto' && audio.onSpeakers); pushState(); return ok(null); },
       SetNormalizeVoices(on) { audio.normalizeVoices = !!on; pushState(); return ok(null); },
       SetMicTest(on) { audio.micTest = !!on; pushState(); return ok(null); },
       SetNotifySounds(on) { audio.notifySounds = !!on; pushState(); return ok(null); },
@@ -1114,6 +1117,7 @@
       },
       SetAutoReconnect(on) { autoReconnect = !!on; pushState(); return ok(null); },
       SetPokePopup(on) { pokePopup = !!on; pushState(); return ok(null); },
+      SetCloseToTray(on) { closeToTray = !!on; pushState(); return ok(null); },
       SetRemoteImages(mode) {
         if (!/^(ask|always|never)$/.test(mode)) return fail('opção de imagens desconhecida');
         imagesCfg.mode = mode; pushState(); return ok(null);

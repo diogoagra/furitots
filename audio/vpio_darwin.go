@@ -4,6 +4,7 @@ package audio
 
 /*
 #cgo LDFLAGS: -framework AudioToolbox -framework CoreAudio -framework AVFoundation -framework Foundation
+#include <stdlib.h>
 #include "vpio_darwin.h"
 */
 import "C"
@@ -22,10 +23,14 @@ type vpUnit struct {
 	handle cgo.Handle
 }
 
-func startVP(e *Engine) (*vpUnit, error) {
+// startVP abre a unidade nos dispositivos com os nomes dados ("" = o padrão).
+func startVP(e *Engine, input, output string) (*vpUnit, error) {
+	in, out := C.CString(input), C.CString(output)
+	defer C.free(unsafe.Pointer(in))
+	defer C.free(unsafe.Pointer(out))
 	h := cgo.NewHandle(e)
 	var status C.int
-	ptr := C.furito_vp_start(C.uintptr_t(h), &status)
+	ptr := C.furito_vp_start(C.uintptr_t(h), in, out, &status)
 	if ptr == nil {
 		h.Delete()
 		return nil, fmt.Errorf("o macOS recusou iniciar o processamento de voz (código %d)", int(status))
@@ -36,6 +41,23 @@ func startVP(e *Engine) (*vpUnit, error) {
 func (v *vpUnit) stop() {
 	C.furito_vp_stop(v.ptr) // só retorna depois do último callback
 	v.handle.Delete()
+}
+
+// currentRoute diz quais dispositivos valem agora para os nomes escolhidos.
+func currentRoute(input, output string) audioRoute {
+	in, out := C.CString(input), C.CString(output)
+	defer C.free(unsafe.Pointer(in))
+	defer C.free(unsafe.Pointer(out))
+	var r C.FuritoRoute
+	C.furito_route(in, out, &r)
+	route := audioRoute{input: C.GoString(&r.input[0]), output: C.GoString(&r.output[0])}
+	switch r.speaker {
+	case 1:
+		route.kind = outputSpeaker
+	case 0:
+		route.kind = outputHeadphones
+	}
+	return route
 }
 
 //export furitoVPCapture

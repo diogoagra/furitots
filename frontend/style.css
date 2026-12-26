@@ -373,6 +373,7 @@ a.lnk:focus-visible { outline: 1px dotted currentColor; outline-offset: 1px; }
 .sb-vol input { flex: 1; }
 .sb-hint { margin-top: 6px; }
 .micmode { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 2px 0 2px 19px; }
+#optAECRow { margin-left: 0; }
 .micmode .btn { min-width: 0; padding: 0 10px; }
 .micmode b.on { color: #116b20; }
 

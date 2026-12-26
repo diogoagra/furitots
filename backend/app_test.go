@@ -528,6 +528,45 @@ func liveHost(t *testing.T) string {
 	return host
 }
 
+// O cancelamento de eco é automático por padrão. Um arquivo de ajustes de até a
+// 1.2.0 só guardava ligado ou desligado: quem tinha ligado continua com ele, e
+// os demais (desligado era o padrão) passam ao automático.
+func TestEchoModeSettings(t *testing.T) {
+	dir := t.TempDir()
+	opts := Options{IdentityPath: filepath.Join(dir, "id.json"), SettingsPath: filepath.Join(dir, "s.json"), DisableAudioDevices: true}
+	open := func(want string) *App {
+		t.Helper()
+		app, err := NewApp(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, dto := app.engine.EchoMode(), app.API().GetState().Audio.EchoMode; got != want || dto != want {
+			t.Errorf("motor=%q interface=%q; esperado %q", got, dto, want)
+		}
+		return app
+	}
+
+	app := open(audio.EchoAuto)
+	app.API().SetEchoMode(audio.EchoOff)
+	app.Shutdown()
+	app = open(audio.EchoOff) // a escolha fica guardada
+	app.API().SetEchoMode("qualquer coisa")
+	app.Shutdown()
+	open(audio.EchoAuto).Shutdown()
+
+	for old, want := range map[string]string{
+		`{"echoCancellation": true}`:                     audio.EchoOn,
+		`{"echoCancellation": false}`:                    audio.EchoAuto,
+		`{"echoCancellation": true, "echoMode": "auto"}`: audio.EchoAuto,
+		`{"echoMode": "xyz"}`:                            audio.EchoAuto,
+	} {
+		if err := os.WriteFile(opts.SettingsPath, []byte(old), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		open(want).Shutdown()
+	}
+}
+
 // A supressão de ruído tem dois ajustes: ligada ou não, e o tipo (neural, com
 // o RNNoise, ou a clássica). Os dois persistem; quem tem um arquivo de ajustes
 // de antes do RNNoise, que só guardava o liga/desliga, passa a usar a neural.

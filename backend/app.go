@@ -20,6 +20,7 @@ import (
 	"furito-ts/audio"
 	"furito-ts/hotkey"
 	"furito-ts/screencap"
+	"furito-ts/tray"
 	"furito-ts/ts3"
 )
 
@@ -74,6 +75,7 @@ type App struct {
 	dirPicker  atomic.Pointer[DirPicker]
 	quit       atomic.Pointer[func()]
 	savePicker atomic.Pointer[SavePicker]
+	trayUpdate atomic.Pointer[func(tray.State)]
 	hotkeys    *hotkey.Manager
 	historyDir string
 	historyMu  sync.Mutex // um de cada vez nos arquivos de histórico
@@ -202,13 +204,19 @@ func NewApp(opts Options) (*App, error) {
 	a.engine.SetNoiseMode(a.settings.noiseMode())
 	a.engine.SetAutoGain(a.settings.AutoGain)
 	a.engine.SetNormalizeVoices(a.settings.NormalizeVoices)
-	a.engine.SetEchoCancellation(a.settings.EchoCancellation)
+	a.engine.SetEchoMode(a.settings.EchoMode)
 	a.engine.Soundboard().SetVolume(a.settings.SoundboardVolume)
 	a.engine.SetInputDevice(a.settings.InputDevice)
 	a.engine.SetOutputDevice(a.settings.OutputDevice)
 
 	a.view = a.newConn() // sempre há uma conexão (uma aba), mesmo desconectada
 	a.setMic(a.view)
+	a.engine.OnDevicesChange(func(err error) {
+		if err != nil {
+			a.addLog("warn", err.Error())
+		}
+		a.markDirty()
+	})
 
 	go a.emitLoop()
 	return a, nil
@@ -330,6 +338,7 @@ func (a *App) publish() {
 			c.sync(c.client.Snapshot())
 		}
 	}
+	a.updateTray(a.engine.Transmitting())
 	tabs := a.tabList()
 	switch {
 	case emit:
@@ -409,6 +418,9 @@ func (a *App) emitLoop() {
 			}
 			if self == lastSelf && tx == lastTx && level == lastLevel && prob == lastProb && sameIDs(talking, lastTalking) && slices.Equal(busy, lastBusy) {
 				continue
+			}
+			if tx != lastTx {
+				a.updateTray(tx)
 			}
 			lastTalking, lastSelf, lastTx, lastLevel, lastProb, lastBusy = talking, self, tx, level, prob, busy
 			ids := make([]int, len(talking))
@@ -742,6 +754,8 @@ func (c *conn) buildState() State {
 		Screen:           c.app.settings.Screen.dto(),
 		Platform:         runtime.GOOS,
 		PokePopup:        c.app.settings.PokePopup,
+		Tray:             tray.Available(),
+		CloseToTray:      c.app.settings.CloseToTray,
 		Images:           ImagesDTO{Mode: c.app.settings.RemoteImages, Trusted: snap.Server.UID != "" && c.app.settings.ImageServers[snap.Server.UID]},
 		Bookmarks:        append([]Bookmark{}, c.app.settings.Bookmarks...),
 		Groups:           GroupsDTO{Server: []GroupEntry{}, Channel: []GroupEntry{}},
@@ -785,7 +799,9 @@ func (c *conn) buildState() State {
 			NoiseSuppression:          c.app.settings.NoiseSuppression,
 			NoiseMode:                 c.app.settings.NoiseMode,
 			AutoGain:                  c.app.engine.AutoGain(),
-			EchoCancellation:          c.app.engine.EchoCancellation(),
+			EchoMode:                  c.app.engine.EchoMode(),
+			EchoActive:                c.app.engine.EchoActive(),
+			OnSpeakers:                c.app.engine.OnSpeakers(),
 			EchoCancellationAvailable: audio.EchoCancellationAvailable(),
 			NormalizeVoices:           c.app.engine.NormalizeVoices(),
 			MicTest:                   c.app.engine.MicTest(),
@@ -1031,17 +1047,20 @@ type Settings struct {
 
 	// VADFloor: sensibilidade da detecção de voz — o nível que a voz precisa
 	// atingir para abrir o microfone. 0 = sem piso.
-	VADFloor         float64        `json:"vadFloor"`
-	VADMode          string         `json:"vadMode"`
-	NoiseSuppression bool           `json:"noiseSuppression"` // ligada ou desligada
-	NoiseMode        string         `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
-	AutoGain         bool           `json:"autoGain"`
-	EchoCancellation bool           `json:"echoCancellation"`
-	NormalizeVoices  bool           `json:"normalizeVoices"`
-	SoundboardVolume float64        `json:"soundboardVolume"`
-	Sounds           []SoundSetting `json:"sounds"`
-	NotifySounds     bool           `json:"notifySounds"`
-	NotifyPack       string         `json:"notifyPack"`
+	VADFloor         float64 `json:"vadFloor"`
+	VADMode          string  `json:"vadMode"`
+	NoiseSuppression bool    `json:"noiseSuppression"` // ligada ou desligada
+	NoiseMode        string  `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
+	AutoGain         bool    `json:"autoGain"`
+	EchoMode         string  `json:"echoMode"` // auto (com alto-falantes) | on | off
+	// Até a versão 1.2.0 só havia ligado ou desligado, e desligado era o padrão.
+	// Só é lido, para quem tinha ligado continuar com ele.
+	OldEchoCancellation bool           `json:"echoCancellation,omitempty"`
+	NormalizeVoices     bool           `json:"normalizeVoices"`
+	SoundboardVolume    float64        `json:"soundboardVolume"`
+	Sounds              []SoundSetting `json:"sounds"`
+	NotifySounds        bool           `json:"notifySounds"`
+	NotifyPack          string         `json:"notifyPack"`
 
 	AutoReconnect bool               `json:"autoReconnect"`
 	Bookmarks     []Bookmark         `json:"bookmarks"`
@@ -1064,6 +1083,11 @@ type Settings struct {
 	// PokePopup: abrir uma janela quando alguém nos cutuca. Desligado, a
 	// cutucada só toca o aviso sonoro e aparece no registro do servidor.
 	PokePopup bool `json:"pokePopup"`
+	// CloseToTray: fechar a janela deixa o app aberto no ícone da barra de
+	// menus ou da bandeja. Desligado, fechar a janela encerra o app.
+	CloseToTray bool `json:"closeToTray"`
+	// TrayHintShown: o aviso de que o app continua na bandeja já apareceu.
+	TrayHintShown bool `json:"trayHintShown,omitempty"`
 }
 
 // SoundSetting é um som adicionado pelo usuário ao soundboard. O arquivo é
@@ -1092,6 +1116,7 @@ func loadSettings(path string) Settings {
 		NotifyPack:       "default",
 		AutoReconnect:    true,
 		PokePopup:        true,
+		CloseToTray:      true,
 	}
 	if data, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(data, &s)
@@ -1129,6 +1154,14 @@ func loadSettings(path string) Settings {
 	if s.NoiseMode != audio.NoiseClassic {
 		s.NoiseMode = audio.NoiseNeural
 	}
+	if s.EchoMode != audio.EchoOn && s.EchoMode != audio.EchoOff {
+		if s.EchoMode == "" && s.OldEchoCancellation {
+			s.EchoMode = audio.EchoOn
+		} else {
+			s.EchoMode = audio.EchoAuto
+		}
+	}
+	s.OldEchoCancellation = false
 	return s
 }
 

@@ -51,7 +51,7 @@ func RenderTransmit(pcm []int16, configure func(*Engine)) ([]int16, error) {
 	}
 	e.SetMicTest(true)
 
-	delay := lookahead*FrameSize + NoiseDelay(e.NoiseMode())
+	delay := lookahead*FrameSize + NoiseDelay
 	out := make([]int16, 0, len(pcm)+delay)
 	frame := make([]int16, FrameSize)
 	play := make([]int16, FrameSize)
