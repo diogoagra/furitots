@@ -86,6 +86,22 @@ type ChannelSpec struct {
 	CodecQuality      int  // 0..10
 	NeededTalkPower   int
 	IsDefault         bool
+
+	// Só são enviados quando não são nil: quem não os conhece não mexe neles.
+	BannerURL        *string
+	BannerMode       *int
+	MaxFamilyClients *int // FamilyUnlimited, FamilyInherited ou um número
+}
+
+func familyParams(limit int) []Param {
+	p := []Param{
+		{"channel_flag_maxfamilyclients_unlimited", boolParam(limit == FamilyUnlimited)},
+		{"channel_flag_maxfamilyclients_inherited", boolParam(limit == FamilyInherited)},
+	}
+	if limit >= 0 {
+		p = append(p, Param{"channel_maxfamilyclients", itoa(limit)})
+	}
+	return p
 }
 
 // params são as propriedades enviadas na criação de um canal.
@@ -108,6 +124,22 @@ func (spec ChannelSpec) params() []Param {
 	p = append(p, Param{"channel_password", HashPassword(spec.Password)})
 	if spec.IsDefault {
 		p = append(p, Param{"channel_flag_default", "1"})
+	}
+	// O que fica no padrão não é enviado: cada propriedade exige a sua permissão.
+	return append(p, spec.extras(Channel{MaxFamilyClients: FamilyUnlimited})...)
+}
+
+// extras são as propriedades opcionais que diferem das de cur.
+func (spec ChannelSpec) extras(cur Channel) []Param {
+	var p []Param
+	if spec.BannerURL != nil && *spec.BannerURL != cur.BannerURL {
+		p = append(p, Param{"channel_banner_gfx_url", *spec.BannerURL})
+	}
+	if spec.BannerMode != nil && *spec.BannerMode != cur.BannerMode {
+		p = append(p, Param{"channel_banner_mode", itoa(*spec.BannerMode)})
+	}
+	if spec.MaxFamilyClients != nil && *spec.MaxFamilyClients != cur.MaxFamilyClients {
+		p = append(p, familyParams(*spec.MaxFamilyClients)...)
 	}
 	return p
 }
@@ -180,7 +212,7 @@ func (spec ChannelSpec) changes(cur Channel) []Param {
 	if spec.IsDefault && !cur.IsDefault {
 		p = append(p, Param{"channel_flag_default", "1"})
 	}
-	return p
+	return append(p, spec.extras(cur)...)
 }
 
 // DeleteChannel apaga um canal, mesmo com clientes dentro.
@@ -199,56 +231,6 @@ func (c *Client) RemoveServerGroup(databaseID, groupID int) error {
 // SetChannelGroup define o grupo de canal de um cliente num canal.
 func (c *Client) SetChannelGroup(databaseID, channelID, groupID int) error {
 	return c.do("setclientchannelgroup", Param{"cgid", itoa(groupID)}, Param{"cid", itoa(channelID)}, Param{"cldbid", itoa(databaseID)})
-}
-
-// Permission é uma permissão atribuída a um grupo.
-type Permission struct {
-	Name    string
-	Value   int
-	Negated bool
-	Skip    bool
-}
-
-func groupKey(server bool) (list, notify, add, del, id string) {
-	if server {
-		return "servergrouppermlist", "notifyservergrouppermlist", "servergroupaddperm", "servergroupdelperm", "sgid"
-	}
-	return "channelgrouppermlist", "notifychannelgrouppermlist", "channelgroupaddperm", "channelgroupdelperm", "cgid"
-}
-
-// GroupPermissions lista as permissões de um grupo de servidor ou de canal.
-func (c *Client) GroupPermissions(server bool, groupID int) ([]Permission, error) {
-	list, notify, _, _, id := groupKey(server)
-	items, err := c.request(BuildCommand(list, Param{id, itoa(groupID)})+" -permsid", notify)
-	var se *ServerError
-	if errors.As(err, &se) && se.ID == 1281 { // "database empty result set": grupo sem permissões
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	perms := make([]Permission, 0, len(items))
-	for _, it := range items {
-		if it["permsid"] == "" {
-			continue
-		}
-		perms = append(perms, Permission{Name: it["permsid"], Value: atoi(it["permvalue"]), Negated: it["permnegated"] == "1", Skip: it["permskip"] == "1"})
-	}
-	return perms, nil
-}
-
-func (c *Client) SetGroupPermission(server bool, groupID int, perm Permission) error {
-	_, _, add, _, id := groupKey(server)
-	params := []Param{{id, itoa(groupID)}, {"permsid", perm.Name}, {"permvalue", itoa(perm.Value)}}
-	if server {
-		params = append(params, Param{"permnegated", boolParam(perm.Negated)}, Param{"permskip", boolParam(perm.Skip)})
-	}
-	return c.do(add, params...)
-}
-
-func (c *Client) RemoveGroupPermission(server bool, groupID int, name string) error {
-	_, _, _, del, id := groupKey(server)
-	return c.do(del, Param{id, itoa(groupID)}, Param{"permsid", name})
 }
 
 // FileEntry é um arquivo ou pasta de um canal.
@@ -334,7 +316,7 @@ func (c *Client) UploadFile(channelID int, path, password string, data []byte) e
 		return errors.New("o servidor não respondeu ao pedido de envio")
 	}
 	if res.err != nil {
-		return res.err
+		return c.explain(res.err)
 	}
 
 	target, err := transferTarget(s.conn.RemoteAddr(), res)

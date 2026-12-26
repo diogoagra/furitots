@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -456,6 +455,7 @@ func (c *conn) onConnected() {
 	c.app.mu.Unlock()
 
 	c.loadHistory(historyKey)
+	c.onHostMessage(snap.Server, reconnected)
 	if reconnected {
 		c.addLog("success", "Reconectado")
 		if rejoin > 0 {
@@ -758,7 +758,7 @@ func (c *conn) buildState() State {
 		CloseToTray:      c.app.settings.CloseToTray,
 		Images:           ImagesDTO{Mode: c.app.settings.RemoteImages, Trusted: snap.Server.UID != "" && c.app.settings.ImageServers[snap.Server.UID]},
 		Bookmarks:        append([]Bookmark{}, c.app.settings.Bookmarks...),
-		Groups:           GroupsDTO{Server: []GroupEntry{}, Channel: []GroupEntry{}},
+		Groups:           GroupsDTO{Server: groupEntries(snap.ServerGroups), Channel: groupEntries(snap.ChannelGroups)},
 		Hotkeys: HotkeysDTO{
 			PTT:          c.app.settings.Hotkeys["ptt"],
 			ToggleMute:   c.app.settings.Hotkeys["toggleMute"],
@@ -776,6 +776,15 @@ func (c *conn) buildState() State {
 			UID:            snap.Server.UID,
 			BannerURL:      snap.Server.BannerURL,
 			BannerLink:     snap.Server.BannerLink,
+			IconID:         snap.Server.IconID,
+			ButtonURL:      snap.Server.ButtonURL,
+			ButtonTooltip:  snap.Server.ButtonTooltip,
+			ButtonLink:     snap.Server.ButtonLink,
+
+			DefaultServerGroup:       snap.Server.DefaultServerGroup,
+			DefaultChannelGroup:      snap.Server.DefaultChannelGroup,
+			DefaultChannelAdminGroup: snap.Server.DefaultChannelAdminGroup,
+			PermsRev:                 snap.PermsRev,
 		},
 		Self: SelfDTO{
 			ClientID:       int(snap.SelfID),
@@ -827,15 +836,6 @@ func (c *conn) buildState() State {
 	}
 	c.app.mu.Unlock()
 
-	for id, g := range snap.ServerGroups {
-		st.Groups.Server = append(st.Groups.Server, GroupEntry{ID: id, Name: g.Name, IconID: g.IconID, Type: g.Type})
-	}
-	for id, g := range snap.ChannelGroups {
-		st.Groups.Channel = append(st.Groups.Channel, GroupEntry{ID: id, Name: g.Name, IconID: g.IconID, Type: g.Type})
-	}
-	sort.Slice(st.Groups.Server, func(i, j int) bool { return st.Groups.Server[i].ID < st.Groups.Server[j].ID })
-	sort.Slice(st.Groups.Channel, func(i, j int) bool { return st.Groups.Channel[i].ID < st.Groups.Channel[j].ID })
-
 	for _, oc := range snap.Channels {
 		ch := oc.Channel
 		st.Channels = append(st.Channels, ChannelDTO{
@@ -855,6 +855,10 @@ func (c *conn) buildState() State {
 			NeededTalkPower: ch.NeededTalkPower,
 			IconID:          ch.IconID,
 			IsTemporary:     !ch.IsPermanent && !ch.IsSemiPermanent,
+
+			BannerURL:        ch.BannerURL,
+			BannerMode:       ch.BannerMode,
+			MaxFamilyClients: ch.MaxFamilyClients,
 		})
 	}
 

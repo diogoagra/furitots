@@ -56,6 +56,11 @@ type Client struct {
 	clients       map[uint16]*ClientInfo
 	serverGroups  map[int]GroupInfo
 	channelGroups map[int]GroupInfo
+	serverVars    map[string]string // as configurações do servidor, como ele as informou (admin.go)
+	ownPerms      map[int]int       // as nossas permissões que o servidor informa, pelo número dele
+	permsRev      int               // muda quando ownPerms muda
+
+	perms permCatalog
 
 	ftMu     sync.Mutex
 	ftNext   uint16
@@ -107,6 +112,8 @@ func NewClient(ident *Identity) *Client {
 		clients:       make(map[uint16]*ClientInfo),
 		serverGroups:  make(map[int]GroupInfo),
 		channelGroups: make(map[int]GroupInfo),
+		serverVars:    make(map[string]string),
+		ownPerms:      make(map[int]int),
 		ftWait:        make(map[uint16]chan ftResult),
 		ftSem:         make(chan struct{}, 1),
 		ftPace:        60 * time.Millisecond,
@@ -204,6 +211,9 @@ func (c *Client) resetStateLocked() {
 	c.clients = make(map[uint16]*ClientInfo)
 	c.serverGroups = make(map[int]GroupInfo)
 	c.channelGroups = make(map[int]GroupInfo)
+	c.serverVars = make(map[string]string)
+	c.ownPerms = make(map[int]int)
+	c.permsRev++
 }
 
 func (c *Client) endSession(s *session, reason string, isError bool) {
@@ -254,11 +264,15 @@ func (c *Client) debugf(format string, args ...any) {
 	}
 }
 
-var secretParam = regexp.MustCompile(`((?:password|cpw|token)=)\S+`)
+// secretParam acha, num comando, o que não pode aparecer no registro de
+// depuração: senhas (inclusive as temporárias) e chaves de privilégio.
+var secretParam = regexp.MustCompile(`(^|[\s|])((?:\w*password|cpw|tcpw|pw|pw_clear|token)=)[^\s|]+`)
+
+func hideSecrets(line string) string { return secretParam.ReplaceAllString(line, "$1$2<oculto>") }
 
 func (c *Client) debugOut(cmd string) {
 	if c.Logf != nil {
-		c.Logf("-> %s", clip(secretParam.ReplaceAllString(cmd, "$1<oculto>"), 400))
+		c.Logf("-> %s", clip(hideSecrets(cmd), 400))
 	}
 }
 
@@ -294,6 +308,7 @@ func (c *Client) Snapshot() Snapshot {
 		Server:        c.server,
 		ServerGroups:  make(map[int]GroupInfo, len(c.serverGroups)),
 		ChannelGroups: make(map[int]GroupInfo, len(c.channelGroups)),
+		PermsRev:      c.permsRev,
 	}
 	if c.sess != nil {
 		snap.Connected = c.sess.connected.Load()
@@ -464,8 +479,41 @@ func quoted(name string) string {
 	return `[b]"` + name + `"[/b]`
 }
 
+// maxRelink limita o trabalho de religar vizinhos por comando recebido
+// (canais mudados × canais existentes): folgado para qualquer servidor de
+// verdade, e um que mande milhares de mudanças de uma vez não trava o app.
+const maxRelink = 5_000_000
+
+// placeChannelLocked põe um canal em parent, logo depois do canal order. Cada
+// canal guarda quem vem antes dele, e o servidor só avisa sobre o que mudou de
+// lugar: acertar os vizinhos, dos dois lados, é com o cliente. n é quantos
+// canais vieram no mesmo comando. Chamar com c.mu travado.
+func (c *Client) placeChannelLocked(ch *Channel, parent, order, n int) {
+	if ch.ParentID == parent && ch.Order == order {
+		return
+	}
+	relink := n*len(c.channels) <= maxRelink
+	if relink {
+		for _, o := range c.channels {
+			if o != ch && o.ParentID == ch.ParentID && o.Order == ch.ID {
+				o.Order = ch.Order
+			}
+		}
+	}
+	ch.ParentID, ch.Order = parent, order
+	if relink {
+		for _, o := range c.channels {
+			if o != ch && o.ParentID == parent && o.Order == order {
+				o.Order = ch.ID
+			}
+		}
+	}
+}
+
 func (c *Client) handleCommand(s *session, line string) {
-	c.debugf("<- %s", clip(line, 400))
+	if c.Logf != nil {
+		c.Logf("<- %s", clip(hideSecrets(clip(line, 4000)), 400))
+	}
 	name, items := ParseCommand(line)
 	if len(items) == 0 {
 		return
@@ -499,11 +547,12 @@ func (c *Client) handleCommand(s *session, line string) {
 		})
 		return
 	case "notifystatusfiletransfer":
-		msg := translateError(first["msg"])
-		if msg == "" {
-			msg = "transferência recusada pelo servidor"
+		err := serverError(first)
+		err.ID = atoi(first["status"])
+		if err.Message == "" {
+			err.Message = "transferência recusada pelo servidor"
 		}
-		c.ftDeliver(uint16(atoi(first["clientftfid"])), ftResult{err: &ServerError{ID: atoi(first["status"]), Message: msg}})
+		c.ftDeliver(uint16(atoi(first["clientftfid"])), ftResult{err: err})
 		return
 	case "error":
 		if first["return_code"] == backgroundCode {
@@ -515,19 +564,22 @@ func (c *Client) handleCommand(s *session, line string) {
 			// Resposta a um pedido de transferência de arquivo: não vai para o log.
 			if id := first["id"]; id != "" && id != "0" {
 				n, _ := strconv.Atoi(rc[2:])
-				c.ftDeliver(uint16(n), ftResult{err: &ServerError{ID: atoi(id), Message: translateError(first["msg"]), Extra: first["extra_msg"]}})
+				c.ftDeliver(uint16(n), ftResult{err: serverError(first)})
 			}
 			return
 		}
 		if id := first["id"]; id != "" && id != "0" {
-			msg := translateError(first["msg"])
-			if extra := first["extra_msg"]; extra != "" {
-				msg += " (" + extra + ")"
-			}
+			err := serverError(first)
 			if !s.connected.Load() {
-				c.endSession(s, "o servidor recusou a conexão: "+msg, true)
+				c.endSession(s, "o servidor recusou a conexão: "+err.Error(), true)
 			} else {
-				c.log("error", "Erro do servidor: "+msg)
+				if err.permID != 0 {
+					// O nome da permissão que faltou pode ter de ser pedido ao
+					// servidor, e a resposta chega por esta mesma goroutine.
+					go func() { c.log("error", "Erro do servidor: "+c.explain(err).Error()) }()
+				} else {
+					c.log("error", "Erro do servidor: "+err.Error())
+				}
 				if strings.Contains(first["msg"], "insufficient client permissions") {
 					c.notify("SERVER_INSUFFICIENT_PERMISSIONS")
 				} else {
@@ -594,16 +646,8 @@ func (c *Client) handleCommand(s *session, line string) {
 			break // repetido: a sessão já está aberta
 		}
 		s.clientID.Store(uint32(atoi(first["aclid"])))
-		c.server = ServerInfo{
-			Name:           first["virtualserver_name"],
-			WelcomeMessage: first["virtualserver_welcomemessage"],
-			Version:        first["virtualserver_version"],
-			Platform:       first["virtualserver_platform"],
-			MaxClients:     atoi(first["virtualserver_maxclients"]),
-			UID:            first["virtualserver_unique_identifier"],
-			BannerURL:      first["virtualserver_hostbanner_gfx_url"],
-			BannerLink:     first["virtualserver_hostbanner_url"],
-		}
+		c.server = ServerInfo{}
+		c.mergeServerVarsLocked(first)
 		if nick := first["acn"]; nick != "" {
 			c.nickname = nick
 		}
@@ -628,22 +672,21 @@ func (c *Client) handleCommand(s *session, line string) {
 		})
 
 	case "notifyserveredited":
-		if v, ok := first["virtualserver_name"]; ok {
-			c.server.Name = v
-		}
-		if v, ok := first["virtualserver_welcomemessage"]; ok {
-			c.server.WelcomeMessage = v
-		}
-		if v, ok := first["virtualserver_maxclients"]; ok {
-			c.server.MaxClients = atoi(v)
-		}
-		if v, ok := first["virtualserver_hostbanner_gfx_url"]; ok {
-			c.server.BannerURL = v
-		}
-		if v, ok := first["virtualserver_hostbanner_url"]; ok {
-			c.server.BannerLink = v
-		}
+		c.mergeServerVarsLocked(first)
 		changed = true
+
+	case "notifyclientneededpermissions":
+		// O servidor manda as nossas permissões ao entrar e, depois, só as que
+		// mudaram (valor 0 = perdemos).
+		for _, it := range items {
+			id := atoi(it["permid"])
+			if _, known := c.ownPerms[id]; id <= 0 || !known && len(c.ownPerms) >= maxPermissions {
+				continue
+			}
+			c.ownPerms[id] = atoi(it["permvalue"])
+			changed = true
+		}
+		c.permsRev++
 
 	case "channellist", "notifychannelcreated":
 		for _, it := range items {
@@ -651,12 +694,19 @@ func (c *Client) handleCommand(s *session, line string) {
 			if !ok {
 				continue
 			}
-			ch := &Channel{ID: atoi(idStr), MaxClients: -1}
+			ch := &Channel{ID: atoi(idStr), MaxClients: -1, MaxFamilyClients: FamilyUnlimited}
 			if _, known := c.channels[ch.ID]; !known && len(c.channels) >= maxChannels {
 				continue
 			}
 			applyChannelFields(ch, it)
-			c.channels[ch.ID] = ch
+			if name == "notifychannelcreated" {
+				parent, order := ch.ParentID, ch.Order
+				ch.ParentID, ch.Order = 0, -1 // ainda não está em lugar nenhum
+				c.channels[ch.ID] = ch
+				c.placeChannelLocked(ch, parent, order, len(items))
+			} else {
+				c.channels[ch.ID] = ch
+			}
 			changed = true
 			if name == "notifychannelcreated" {
 				// A inscrição feita ao conectar só vale para os canais que já
@@ -674,7 +724,11 @@ func (c *Client) handleCommand(s *session, line string) {
 	case "notifychanneledited":
 		for _, it := range items {
 			if ch, ok := c.channels[atoi(it["cid"])]; ok {
+				parent, order := ch.ParentID, ch.Order
 				applyChannelFields(ch, it)
+				newParent, newOrder := ch.ParentID, ch.Order
+				ch.ParentID, ch.Order = parent, order
+				c.placeChannelLocked(ch, newParent, newOrder, len(items))
 				changed = true
 			}
 		}
@@ -691,12 +745,14 @@ func (c *Client) handleCommand(s *session, line string) {
 	case "notifychannelmoved":
 		for _, it := range items {
 			if ch, ok := c.channels[atoi(it["cid"])]; ok {
+				parent, order := ch.ParentID, ch.Order
 				if v, ok := it["cpid"]; ok {
-					ch.ParentID = atoi(v)
+					parent = atoi(v)
 				}
 				if v, ok := it["order"]; ok {
-					ch.Order = atoi(v)
+					order = atoi(v)
 				}
+				c.placeChannelLocked(ch, parent, order, len(items))
 				changed = true
 			}
 		}
@@ -704,7 +760,8 @@ func (c *Client) handleCommand(s *session, line string) {
 	case "notifychanneldeleted":
 		for _, it := range items {
 			cid := atoi(it["cid"])
-			if _, ok := c.channels[cid]; ok {
+			if ch, ok := c.channels[cid]; ok {
+				c.placeChannelLocked(ch, -1, -1, len(items)) // os vizinhos se juntam
 				delete(c.channels, cid)
 				changed = true
 			}
@@ -919,21 +976,13 @@ func (c *Client) handleCommand(s *session, line string) {
 		}
 
 	case "notifyservergrouplist":
-		for _, it := range items {
-			if _, known := c.serverGroups[atoi(it["sgid"])]; !known && len(c.serverGroups) >= maxGroups {
-				continue
-			}
-			c.serverGroups[atoi(it["sgid"])] = GroupInfo{Name: it["name"], IconID: iconID(it["iconid"]), SortID: atoi(it["sortid"]), NameMode: atoi(it["namemode"]), Type: atoi(it["type"])}
-		}
+		// A lista vem sempre inteira, numa linha só: o que não está nela foi
+		// apagado.
+		c.serverGroups = parseGroups(items, "sgid")
 		changed = true
 
 	case "notifychannelgrouplist":
-		for _, it := range items {
-			if _, known := c.channelGroups[atoi(it["cgid"])]; !known && len(c.channelGroups) >= maxGroups {
-				continue
-			}
-			c.channelGroups[atoi(it["cgid"])] = GroupInfo{Name: it["name"], IconID: iconID(it["iconid"]), SortID: atoi(it["sortid"]), NameMode: atoi(it["namemode"]), Type: atoi(it["type"])}
-		}
+		c.channelGroups = parseGroups(items, "cgid")
 		changed = true
 
 	case "notifyservergroupclientadded", "notifyservergroupclientdeleted":

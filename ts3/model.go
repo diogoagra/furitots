@@ -25,7 +25,22 @@ type Channel struct {
 	IsSemiPermanent bool
 	NeededTalkPower int
 	IconID          uint32 // 0 = sem ícone
+	BannerURL       string // imagem mostrada nas informações do canal
+	BannerMode      int    // ajuste da imagem: 0 = nenhum, 1 = esticar, 2 = manter a proporção
+	// MaxFamilyClients é o limite de pessoas somando os subcanais: -1 = sem
+	// limite, -2 = o mesmo do canal pai.
+	MaxFamilyClients int
+
+	// Últimos limites numéricos informados. Uma edição só traz o que mudou:
+	// ao desligar o "sem limite" sem mexer no número, ele não vem de novo.
+	lastMax, lastFamilyMax int
 }
+
+// Valores especiais de Channel.MaxFamilyClients.
+const (
+	FamilyUnlimited = -1
+	FamilyInherited = -2
+)
 
 // GroupInfo é um grupo de servidor ou de canal.
 type GroupInfo struct {
@@ -36,6 +51,25 @@ type GroupInfo struct {
 	// NameMode diz se o nome do grupo aparece junto do apelido na árvore:
 	// 0 = não, 1 = antes ("[Grupo] Apelido"), 2 = depois ("Apelido [Grupo]").
 	NameMode int
+	// Poder exigido para modificar o grupo, pôr alguém nele e tirar.
+	NeededModify, NeededAdd, NeededRemove int
+}
+
+// parseGroups lê uma lista de grupos; idKey é "sgid" (servidor) ou "cgid" (canal).
+func parseGroups(items []map[string]string, idKey string) map[int]GroupInfo {
+	groups := make(map[int]GroupInfo, min(len(items), maxGroups))
+	for _, it := range items {
+		id := atoi(it[idKey])
+		if id <= 0 || len(groups) >= maxGroups {
+			continue
+		}
+		groups[id] = GroupInfo{
+			Name: it["name"], IconID: iconID(it["iconid"]), SortID: atoi(it["sortid"]),
+			NameMode: atoi(it["namemode"]), Type: atoi(it["type"]),
+			NeededModify: atoi(it["n_modifyp"]), NeededAdd: atoi(it["n_member_addp"]), NeededRemove: atoi(it["n_member_removep"]),
+		}
+	}
+	return groups
 }
 
 // ClientInfo é um cliente visível no servidor.
@@ -82,6 +116,72 @@ type ServerInfo struct {
 	UID            string
 	BannerURL      string // imagem do banner
 	BannerLink     string // endereço aberto ao clicar no banner
+	IconID         uint32 // 0 = sem ícone
+
+	// Aviso ao entrar (host message) e como mostrá-lo (HostMessage*).
+	HostMessage     string
+	HostMessageMode int
+
+	// Botão do servidor (host button): imagem, dica e endereço.
+	ButtonURL     string
+	ButtonTooltip string
+	ButtonLink    string
+
+	// Grupos dados a quem entra e a quem cria um canal (0 = desconhecido).
+	DefaultServerGroup       int
+	DefaultChannelGroup      int
+	DefaultChannelAdminGroup int
+}
+
+// Modos de ServerInfo.HostMessageMode.
+const (
+	HostMessageNone  = 0 // não mostra
+	HostMessageLog   = 1 // no registro do servidor
+	HostMessageModal = 2 // numa janela
+	HostMessageQuit  = 3 // numa janela, e quem entrou deve sair
+)
+
+// applyServerFields aplica o que veio num initserver, notifyserveredited ou
+// notifyserverupdated: cada um traz só uma parte dos campos.
+func applyServerFields(info *ServerInfo, it map[string]string) {
+	for k, v := range it {
+		switch k {
+		case "virtualserver_name":
+			info.Name = v
+		case "virtualserver_welcomemessage":
+			info.WelcomeMessage = v
+		case "virtualserver_version":
+			info.Version = v
+		case "virtualserver_platform":
+			info.Platform = v
+		case "virtualserver_maxclients":
+			info.MaxClients = atoi(v)
+		case "virtualserver_unique_identifier":
+			info.UID = v
+		case "virtualserver_hostbanner_gfx_url":
+			info.BannerURL = v
+		case "virtualserver_hostbanner_url":
+			info.BannerLink = v
+		case "virtualserver_icon_id":
+			info.IconID = iconID(v)
+		case "virtualserver_hostmessage":
+			info.HostMessage = v
+		case "virtualserver_hostmessage_mode":
+			info.HostMessageMode = atoi(v)
+		case "virtualserver_hostbutton_gfx_url":
+			info.ButtonURL = v
+		case "virtualserver_hostbutton_tooltip":
+			info.ButtonTooltip = v
+		case "virtualserver_hostbutton_url":
+			info.ButtonLink = v
+		case "virtualserver_default_server_group":
+			info.DefaultServerGroup = atoi(v)
+		case "virtualserver_default_channel_group":
+			info.DefaultChannelGroup = atoi(v)
+		case "virtualserver_default_channel_admin_group":
+			info.DefaultChannelAdminGroup = atoi(v)
+		}
+	}
 }
 
 // OrderedChannel é um canal já posicionado na árvore.
@@ -100,6 +200,7 @@ type Snapshot struct {
 	Clients       []ClientInfo     // ordenados por apelido
 	ServerGroups  map[int]GroupInfo
 	ChannelGroups map[int]GroupInfo
+	PermsRev      int // muda quando as nossas permissões mudam (OwnPermissions)
 }
 
 // TextMessage é uma mensagem de texto recebida.
@@ -148,8 +249,10 @@ func moveReason(id string) string {
 // milhões, até a memória acabar (e a árvore de canais, que é percorrida em
 // profundidade, estourar a pilha).
 const (
-	maxChannels = 20000
-	maxGroups   = 5000
+	maxChannels    = 20000
+	maxGroups      = 5000
+	maxPermissions = 4096
+	maxServerVars  = 256
 )
 
 func atoi(s string) int {
@@ -157,14 +260,21 @@ func atoi(s string) int {
 	return n
 }
 
-// iconID lê um id de ícone. É um CRC32 sem sinal, mas alguns servidores o
-// enviam como inteiro com sinal.
+// iconID lê um id de ícone. É um CRC32 sem sinal, mas o servidor nem sempre o
+// escreve assim: nos grupos ele vem como inteiro de 32 bits com sinal
+// (-1407183326) e, nos canais e clientes do TS6, como esse mesmo negativo lido
+// em 64 bits sem sinal (18446744072302368290). Os três são o mesmo ícone.
 func iconID(s string) uint32 {
-	n, _ := strconv.ParseInt(s, 10, 64)
-	if n == -1 || n == 0xFFFFFFFF {
+	var id uint32
+	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
+		id = uint32(n)
+	} else if n, err := strconv.ParseUint(s, 10, 64); err == nil {
+		id = uint32(n)
+	}
+	if id == 0xFFFFFFFF {
 		return 0 // alguns servidores usam -1 para "sem ícone"
 	}
-	return uint32(n)
+	return id
 }
 
 func applyChannelFields(ch *Channel, it map[string]string) {
@@ -197,16 +307,41 @@ func applyChannelFields(ch *Channel, it map[string]string) {
 			ch.NeededTalkPower = atoi(v)
 		case "channel_icon_id":
 			ch.IconID = iconID(v)
+		case "channel_banner_gfx_url":
+			ch.BannerURL = v
+		case "channel_banner_mode":
+			ch.BannerMode = atoi(v)
 		}
 	}
 	// maxclients depende de dois campos; só recalcula quando algum veio.
 	_, hasMax := it["channel_maxclients"]
 	unl, hasUnl := it["channel_flag_maxclients_unlimited"]
 	if hasMax {
-		ch.MaxClients = atoi(it["channel_maxclients"])
+		ch.lastMax = atoi(it["channel_maxclients"])
+		ch.MaxClients = ch.lastMax
 	}
 	if hasUnl && unl == "1" {
 		ch.MaxClients = -1
+	} else if hasUnl && ch.MaxClients < 0 && ch.lastMax > 0 {
+		ch.MaxClients = ch.lastMax
+	}
+	// O limite somando os subcanais depende de três; "sem limite" vence "o do
+	// canal pai", que vence o número.
+	famMax, hasMax := it["channel_maxfamilyclients"]
+	inherited, hasInh := it["channel_flag_maxfamilyclients_inherited"]
+	unl, hasUnl = it["channel_flag_maxfamilyclients_unlimited"]
+	if hasMax {
+		ch.lastFamilyMax = atoi(famMax)
+	}
+	switch {
+	case unl == "1":
+		ch.MaxFamilyClients = FamilyUnlimited
+	case inherited == "1":
+		ch.MaxFamilyClients = FamilyInherited
+	case hasMax && ch.lastFamilyMax >= 0:
+		ch.MaxFamilyClients = ch.lastFamilyMax
+	case (hasUnl && ch.MaxFamilyClients == FamilyUnlimited || hasInh && ch.MaxFamilyClients == FamilyInherited) && ch.lastFamilyMax > 0:
+		ch.MaxFamilyClients = ch.lastFamilyMax
 	}
 }
 
