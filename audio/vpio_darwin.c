@@ -3,6 +3,7 @@
 #include <dlfcn.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 
 #include "vpio_darwin.h"
 #include "_cgo_export.h"
@@ -39,12 +40,20 @@ static void stringProperty(AudioObjectID dev, AudioObjectPropertySelector sel, c
     }
 }
 
-// Procura pelo nome um dispositivo que tenha entrada (ou saída). O microfone e
-// o fone de um headset podem ser dois dispositivos com o mesmo nome.
-static AudioObjectID deviceNamed(const char *name, AudioObjectPropertyScope scope) {
-    if (name == NULL || name[0] == 0) {
-        return 0;
-    }
+static int isNamed(AudioObjectID dev, const char *name) {
+    char other[256];
+    stringProperty(dev, kAudioObjectPropertyName, other, sizeof(other));
+    return strcmp(other, name) == 0;
+}
+
+static int isBuiltIn(AudioObjectID dev, const char *unused) {
+    return u32Property(dev, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal) ==
+           kAudioDeviceTransportTypeBuiltIn;
+}
+
+// Procura o primeiro dispositivo com entrada (ou saída) que passe em match.
+static AudioObjectID findDevice(int (*match)(AudioObjectID, const char *), const char *arg,
+                                AudioObjectPropertyScope scope) {
     AudioObjectPropertyAddress addr = {kAudioHardwarePropertyDevices, kAudioObjectPropertyScopeGlobal,
                                        kAudioObjectPropertyElementMain};
     UInt32 size = 0;
@@ -55,9 +64,7 @@ static AudioObjectID deviceNamed(const char *name, AudioObjectPropertyScope scop
     AudioObjectID found = 0;
     if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, ids) == noErr) {
         for (UInt32 i = 0; i < size / sizeof(ids[0]) && found == 0; i++) {
-            char other[256];
-            stringProperty(ids[i], kAudioObjectPropertyName, other, sizeof(other));
-            if (strcmp(other, name) != 0) {
+            if (!match(ids[i], arg)) {
                 continue;
             }
             AudioObjectPropertyAddress streams = {kAudioDevicePropertyStreams, scope, kAudioObjectPropertyElementMain};
@@ -69,6 +76,14 @@ static AudioObjectID deviceNamed(const char *name, AudioObjectPropertyScope scop
     }
     free(ids);
     return found;
+}
+
+// O microfone e o fone de um headset podem ser dois dispositivos com o mesmo nome.
+static AudioObjectID deviceNamed(const char *name, AudioObjectPropertyScope scope) {
+    if (name == NULL || name[0] == 0) {
+        return 0;
+    }
+    return findDevice(isNamed, name, scope);
 }
 
 static AudioObjectID outputDevice(const char *name) {
@@ -93,6 +108,73 @@ static int isSpeaker(AudioObjectID dev) {
     return -1;
 }
 
+// Enquanto algum programa usa a unidade de voz do sistema, o microfone embutido
+// dos Macs com Apple Silicon deixa de ser um canal só, já tratado, e aparece para
+// todos os programas como os três microfones crus, bem mais baixos
+// (https://bugzilla.mozilla.org/show_bug.cgi?id=1896938). Quem quiser a voz no
+// volume certo precisa abri-lo pela unidade de voz também.
+static int rawBuiltInMic(AudioObjectID dev) {
+    if (!isBuiltIn(dev, NULL)) {
+        return 0;
+    }
+    AudioObjectPropertyAddress addr = {kAudioDevicePropertyStreamConfiguration, kAudioObjectPropertyScopeInput,
+                                       kAudioObjectPropertyElementMain};
+    UInt32 size = 0, channels = 0;
+    if (AudioObjectGetPropertyDataSize(dev, &addr, 0, NULL, &size) != noErr || size == 0) {
+        return 0;
+    }
+    AudioBufferList *list = malloc(size);
+    if (AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, list) == noErr) {
+        for (UInt32 i = 0; i < list->mNumberBuffers; i++) {
+            channels += list->mBuffers[i].mNumberChannels;
+        }
+    }
+    free(list);
+    return channels > 2; // o embutido dos Macs antigos pode ser estéreo
+}
+
+// Algum outro programa está gravando? O sistema só conta isso a partir do
+// macOS 14.2.
+static int micShared(void) {
+    AudioObjectPropertyAddress addr = {kAudioHardwarePropertyProcessObjectList, kAudioObjectPropertyScopeGlobal,
+                                       kAudioObjectPropertyElementMain};
+    UInt32 size = 0;
+    if (!AudioObjectHasProperty(kAudioObjectSystemObject, &addr) ||
+        AudioObjectGetPropertyDataSize(kAudioObjectSystemObject, &addr, 0, NULL, &size) != noErr) {
+        return -1;
+    }
+    if (size == 0) {
+        return 0;
+    }
+    AudioObjectID *ids = malloc(size);
+    int found = 0;
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &addr, 0, NULL, &size, ids) != noErr) {
+        found = -1;
+        size = 0;
+    }
+    for (UInt32 i = 0; i < size / sizeof(ids[0]) && found == 0; i++) {
+        found = u32Property(ids[i], kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal) != 0 &&
+                u32Property(ids[i], kAudioProcessPropertyPID, kAudioObjectPropertyScopeGlobal) != (UInt32)getpid();
+    }
+    free(ids);
+    return found;
+}
+
+// Com o microfone de um fone Bluetooth aberto, o fone inteiro passa ao modo de
+// chamada: a voz sai, e o som chega, em qualidade de telefone (8 a 24 kHz). Os que
+// fazem melhor que isso mostram uma taxa maior, e ficam de fora.
+static int isPhoneQuality(AudioObjectID dev) {
+    UInt32 transport = u32Property(dev, kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal);
+    if (transport != kAudioDeviceTransportTypeBluetooth && transport != kAudioDeviceTransportTypeBluetoothLE) {
+        return 0;
+    }
+    AudioObjectPropertyAddress addr = {kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal,
+                                       kAudioObjectPropertyElementMain};
+    Float64 rate = 0;
+    UInt32 size = sizeof(rate);
+    return AudioObjectGetPropertyData(dev, &addr, 0, NULL, &size, &rate) == noErr && rate > 0 && rate <= 24000;
+}
+
 void furito_route(const char *input, const char *output, FuritoRoute *route) {
     AudioObjectID in = deviceNamed(input, kAudioObjectPropertyScopeInput);
     if (in == 0) {
@@ -103,6 +185,13 @@ void furito_route(const char *input, const char *output, FuritoRoute *route) {
     stringProperty(in, kAudioDevicePropertyDeviceUID, route->input, sizeof(route->input));
     stringProperty(out, kAudioDevicePropertyDeviceUID, route->output, sizeof(route->output));
     route->speaker = out == 0 ? -1 : isSpeaker(out);
+    route->rawMic = in != 0 && rawBuiltInMic(in);
+    route->shared = route->rawMic ? micShared() : 0;
+    route->better[0] = 0;
+    AudioObjectID mac = isPhoneQuality(in) ? findDevice(isBuiltIn, NULL, kAudioObjectPropertyScopeInput) : 0;
+    if (mac != 0) {
+        stringProperty(mac, kAudioObjectPropertyName, route->better, sizeof(route->better));
+    }
 }
 
 // Mesmo no mínimo, o sistema deixa os outros programas (jogo, música) uns 8 dB

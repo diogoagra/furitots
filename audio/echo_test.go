@@ -16,21 +16,50 @@ func TestWantEcho(t *testing.T) {
 		name, mode string
 		route      audioRoute
 		leaky      string
+		taken      bool
 		want       bool
 	}{
-		{"automático nos alto-falantes", EchoAuto, speaker, "", true},
-		{"automático no fone", EchoAuto, phones, "", false},
-		{"automático em USB: não dá para saber", EchoAuto, usb, "", false},
-		{"automático em USB que o microfone ouviu", EchoAuto, usb, "c", true},
-		{"automático, a caixa que vazava não é a saída de agora", EchoAuto, phones, "c", false},
-		{"automático sem saída nenhuma", EchoAuto, audioRoute{}, "", false},
-		{"sempre, no fone", EchoOn, phones, "", true},
-		{"desligado, nos alto-falantes", EchoOff, speaker, "a", false},
+		{"automático nos alto-falantes", EchoAuto, speaker, "", false, true},
+		{"automático no fone", EchoAuto, phones, "", false, false},
+		{"automático em USB: não dá para saber", EchoAuto, usb, "", false, false},
+		{"automático em USB que o microfone ouviu", EchoAuto, usb, "c", false, true},
+		{"automático, a caixa que vazava não é a saída de agora", EchoAuto, phones, "c", false, false},
+		{"automático sem saída nenhuma", EchoAuto, audioRoute{}, "", false, false},
+		{"sempre, no fone", EchoOn, phones, "", false, true},
+		{"desligado, nos alto-falantes", EchoOff, speaker, "a", false, false},
+		{"automático no fone, com o microfone tomado por outro programa", EchoAuto, phones, "", true, true},
+		{"desligado, com o microfone tomado", EchoOff, phones, "", true, false},
 	} {
-		if got := wantEcho(c.mode, c.route, c.leaky); got != c.want {
+		if got := wantEcho(c.mode, c.route, c.leaky, c.taken); got != c.want {
 			t.Errorf("%s: %v", c.name, got)
 		}
 	}
+}
+
+// Outro programa com a unidade de voz aberta deixa o microfone embutido quase
+// mudo para quem o abre do jeito comum. A nossa unidade causa o mesmo sinal, então
+// com ela aberta ele não prova nada.
+func TestTakenMic(t *testing.T) {
+	alone, call, plain := micState{raw: true}, micState{raw: true, shared: true}, micState{shared: true}
+	var m takenMic
+	step := func(what string, s micState, ours, want bool) {
+		t.Helper()
+		if m.update(s, ours); m.on != want {
+			t.Errorf("%s: tomado = %v", what, m.on)
+		}
+	}
+	step("ninguém mais grava", micState{}, false, false)
+	step("outro programa grava do jeito comum", plain, false, false)
+	step("a nossa unidade acabou de fechar", alone, false, false)
+	step("outro programa em chamada, primeira vez", call, false, false)
+	step("outro programa em chamada, confirmado", call, false, true)
+	for i := 0; i < 5; i++ {
+		step("a nossa unidade abriu por causa disso", call, true, true)
+	}
+	step("a chamada acabou", alone, true, false)
+	step("nossa unidade aberta por outro motivo", call, true, false)
+	step("e fechada agora", call, false, false)
+	step("mas o microfone voltou ao normal", plain, false, false)
 }
 
 // Um modo desconhecido (arquivo de ajustes de outra versão) é o automático.

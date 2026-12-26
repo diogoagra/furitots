@@ -283,6 +283,9 @@ a.lnk:focus-visible { outline: 1px dotted currentColor; outline-offset: 1px; }
 .pop-title { font-weight: 700; margin-bottom: 8px; }
 .pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
 .muted-text { color: var(--muted); }
+.bt-hint { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; contain: inline-size; }
+.bt-hint[hidden] { display: none; }
+.bt-hint .btn { flex: none; }
 .warn-text { color: var(--err); margin-top: 8px; max-width: 280px; }
 .small { font-size: 11.5px; }
 

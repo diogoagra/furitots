@@ -58,8 +58,9 @@
   a fala nas pausas. A sensibilidade se calibra com a sua voz, para a TV ou
   quem conversa ao lado não abrir o microfone. Também há ativação por volume
   e apertar para falar.
-- Ganho automático, cancelamento de eco nos alto-falantes (macOS), volume e "mutar só para
-  mim" por pessoa, nivelamento do volume das outras vozes.
+- Ganho automático, cancelamento de eco para quem usa caixas de som, volume e
+  "mutar só para mim" por pessoa, nivelamento do volume das outras vozes.
+- Música em estéreo, quando o bot transmite em estéreo.
 - **Gravação da conversa** em WAV.
 
 **Vozes e sons**

@@ -119,10 +119,10 @@ func eachNoiseMode(t *testing.T, fn func(t *testing.T, mode string)) {
 
 // runTx passa um sinal pelo transmissor com o teste de microfone ligado e
 // devolve o que seria transmitido (alinhado com a entrada, descontado o
-// atraso de decisão).
+// atraso de decisão e o do limitador da saída).
 func runTx(e *Engine, in []float64) []float64 {
 	e.SetMicTest(true)
-	delay := lookahead*FrameSize + NoiseDelay
+	delay := lookahead*FrameSize + NoiseDelay + limitAhead - 1
 	out := make([]float64, 0, len(in)+delay)
 	pcm := make([]int16, FrameSize)
 	play := make([]int16, FrameSize)
@@ -539,7 +539,7 @@ func TestCatchUpIsSeamless(t *testing.T) {
 		for len(e.outq) >= FrameSize {
 			before := len(e.outq)
 			e.catchUp()
-			if removed := before - len(e.outq); removed > catchUpMaxLag {
+			if removed := before - len(e.outq); removed > mergeMaxLag {
 				t.Fatalf("f0=%.0f: removeu %d amostras de uma vez", f0, removed)
 			}
 			out = append(out, e.outq[:FrameSize]...)
@@ -732,6 +732,7 @@ func TestDeafenedSilencesLocalSounds(t *testing.T) {
 		t.Fatalf("o aviso deveria estar tocando antes de mutar (%d de 5 quadros)", n)
 	}
 	e.SetDeafened(true)
+	e.fillPlayback(out) // os 5 ms que já estavam no limitador
 	if n := heard(120); n != 0 {
 		t.Errorf("mutar os alto-falantes deveria cortar o aviso em andamento e a fila (%d quadros com som)", n)
 	}
@@ -779,7 +780,7 @@ func TestPlayLocalQueuesAndIsNotTransmitted(t *testing.T) {
 	for i := 0; i < 60; i++ {
 		e.txFrame(nil)
 		e.fillPlayback(out)
-		pattern = append(pattern, rms(out) > 1000)
+		pattern = append(pattern, rms(out) > 3000) // os 5 ms que o limitador empurra para o quadro seguinte não contam
 		for _, s := range out {
 			peak = math.Max(peak, math.Abs(float64(s)))
 		}
@@ -1116,6 +1117,7 @@ func TestPerClientVolumeAndMute(t *testing.T) {
 			e.PushVoice(0, 6, uint16(i), f)
 		}
 		out := make([]int16, FrameSize)
+		e.fillPlayback(out[:limitAhead]) // o que ainda estava no limitador
 		var max float64
 		for i := 0; i < 10; i++ {
 			e.fillPlayback(out)

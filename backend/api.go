@@ -167,18 +167,18 @@ type AudioDTO struct {
 	Effect  string             `json:"effect"`
 	Effects []audio.EffectInfo `json:"effects"` // vozes disponíveis, na ordem do menu
 
-	VADMode                   string  `json:"vadMode"` // auto | level
-	VADThreshold              float64 `json:"vadThreshold"`
-	VADFloor                  float64 `json:"vadFloor"` // detecção de voz: nível mínimo para abrir o microfone (0 = sem piso)
-	NoiseSuppression          bool    `json:"noiseSuppression"`
-	NoiseMode                 string  `json:"noiseMode"` // tipo da supressão: neural (RNNoise) | classic
-	AutoGain                  bool    `json:"autoGain"`
-	EchoMode                  string  `json:"echoMode"`   // auto | on | off
-	EchoActive                bool    `json:"echoActive"` // o eco está sendo cancelado agora
-	OnSpeakers                bool    `json:"onSpeakers"` // o som sai por alto-falantes, até onde dá para saber
-	EchoCancellationAvailable bool    `json:"echoCancellationAvailable"`
-	NormalizeVoices           bool    `json:"normalizeVoices"`
-	MicTest                   bool    `json:"micTest"`
+	VADMode          string  `json:"vadMode"` // auto | level
+	VADThreshold     float64 `json:"vadThreshold"`
+	VADFloor         float64 `json:"vadFloor"` // detecção de voz: nível mínimo para abrir o microfone (0 = sem piso)
+	NoiseSuppression bool    `json:"noiseSuppression"`
+	NoiseMode        string  `json:"noiseMode"` // tipo da supressão: neural (RNNoise) | classic
+	AutoGain         bool    `json:"autoGain"`
+	EchoMode         string  `json:"echoMode"`   // auto | on | off
+	EchoActive       bool    `json:"echoActive"` // o eco está sendo cancelado agora
+	OnSpeakers       bool    `json:"onSpeakers"` // o som sai por alto-falantes, até onde dá para saber
+	EchoSystem       bool    `json:"echoSystem"` // o cancelamento é o do sistema: tira o som de todos os programas, não só o do app
+	NormalizeVoices  bool    `json:"normalizeVoices"`
+	MicTest          bool    `json:"micTest"`
 	// MicMode é o "Modo do Microfone" do macOS: standard | wide | isolation
 	// ("" se indisponível). Só vale com o cancelamento de eco ligado.
 	MicMode string `json:"micMode"`
@@ -190,6 +190,7 @@ type AudioDTO struct {
 
 	CaptureAvailable bool   `json:"captureAvailable"`
 	InputDevice      string `json:"inputDevice"`
+	BetterMic        string `json:"betterMic"` // microfone a sugerir no lugar do que está em uso ("" = nenhum)
 	OutputDevice     string `json:"outputDevice"`
 
 	// Avisos sonoros do TeamSpeak (pacotes do cliente TS3 instalado).

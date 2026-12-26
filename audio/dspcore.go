@@ -134,16 +134,69 @@ func newLimiter(ceiling, releaseMs float64) *limiter {
 	return &limiter{ceiling: ceiling, release: math.Exp(-1 / (releaseMs * SampleRate / 1000))}
 }
 
+// gain devolve o ganho da próxima amostra, cujo pico é peak.
+func (l *limiter) gain(peak float64) float64 {
+	l.env = math.Max(l.env*l.release, peak)
+	if l.env > l.ceiling {
+		return l.ceiling / l.env
+	}
+	return 1
+}
+
 func (l *limiter) run(buf []float64) {
 	for i, x := range buf {
-		a := math.Abs(x)
-		l.env *= l.release
-		if a > l.env {
-			l.env = a
+		buf[i] = x * l.gain(math.Abs(x))
+	}
+}
+
+// aheadLimiter é o limitador da saída. Com o volume de alguém em 200% ou 400% o
+// limite é atingido a toda hora, e um ganho que cai de um golpe no pico deixa a voz
+// áspera. Este atrasa o som em limitAhead amostras: o ganho começa a descer antes
+// de o pico chegar e já está no lugar quando ele chega.
+type aheadLimiter struct {
+	limiter
+	mid, side [limitAhead]float64 // o som que espera a vez
+	gains     [limitAhead]float64 // o ganho pedido em cada amostra da janela; o aplicado é a média
+	sum       float64
+	peaks     []limitPeak // os picos da janela, do maior (e mais antigo) para o menor
+	n         int
+}
+
+type limitPeak struct {
+	at   int
+	peak float64
+}
+
+const limitAhead = SampleRate / 200 // 5 ms
+
+func newAheadLimiter(ceiling, releaseMs float64) *aheadLimiter {
+	l := &aheadLimiter{limiter: *newLimiter(ceiling, releaseMs), sum: limitAhead}
+	for i := range l.gains {
+		l.gains[i] = 1
+	}
+	return l
+}
+
+// run limita um som estéreo, dado pelo meio e pela diferença dos lados: o pico
+// de |meio| + |lado| é o do canal mais alto, e os dois recebem o mesmo ganho. A
+// imagem não anda.
+func (l *aheadLimiter) run(mid, side []float64) {
+	for i := range mid {
+		peak := math.Abs(mid[i]) + math.Abs(side[i])
+		for len(l.peaks) > 0 && l.peaks[len(l.peaks)-1].peak <= peak {
+			l.peaks = l.peaks[:len(l.peaks)-1]
 		}
-		if l.env > l.ceiling {
-			buf[i] = x * l.ceiling / l.env
+		l.peaks = append(l.peaks, limitPeak{l.n, peak})
+		if l.peaks[0].at <= l.n-limitAhead {
+			l.peaks = l.peaks[:copy(l.peaks, l.peaks[1:])]
 		}
+		k := l.n % limitAhead
+		g := l.gain(l.peaks[0].peak)
+		l.sum += g - l.gains[k]
+		l.gains[k], l.mid[k], l.side[k] = g, mid[i], side[i]
+		l.n++
+		k = l.n % limitAhead // a mais antiga da janela
+		mid[i], side[i] = l.mid[k]*l.sum/limitAhead, l.side[k]*l.sum/limitAhead
 	}
 }
 
@@ -230,14 +283,11 @@ func toFloat(dst []float64, src []int16) {
 
 func toInt16(dst []int16, src []float64) {
 	for i, v := range src {
-		if v > 32767 {
-			v = 32767
-		} else if v < -32768 {
-			v = -32768
-		}
-		dst[i] = int16(v)
+		dst[i] = clip16(v)
 	}
 }
+
+func clip16(v float64) int16 { return int16(math.Max(-32768, math.Min(32767, v))) }
 
 func rmsFloat(buf []float64) float64 {
 	if len(buf) == 0 {

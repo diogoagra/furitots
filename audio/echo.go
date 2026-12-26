@@ -12,9 +12,11 @@ import (
 // do sistema (vpio_darwin.c) tira do microfone tudo o que o computador toca.
 //
 // No automático ela liga sozinha quando o som sai por alto-falantes. Com fone
-// não há eco, e o caminho comum é mais simples.
+// não há eco, e o caminho comum é mais simples — a não ser que outro programa
+// esteja usando a unidade de voz: aí o microfone embutido só chega no volume
+// certo por ela (ver takenMic).
 const (
-	EchoAuto = "auto" // liga com alto-falantes
+	EchoAuto = "auto" // liga com alto-falantes, ou quando outro programa tomou o microfone
 	EchoOn   = "on"
 	EchoOff  = "off"
 )
@@ -25,6 +27,7 @@ const (
 type audioRoute struct {
 	input, output string
 	kind          int
+	betterMic     string // ver BetterMic
 }
 
 const (
@@ -37,17 +40,51 @@ func (r audioRoute) sameDevices(o audioRoute) bool {
 	return r.input == o.input && r.output == o.output
 }
 
+// micState é o estado do microfone em uso.
+type micState struct {
+	raw    bool // o embutido está com os canais crus à mostra: algum programa (talvez o nosso) usa a unidade de voz
+	shared bool // outro programa está gravando (ou o sistema não sabe dizer)
+}
+
+// takenMic acompanha se outro programa, com a unidade de voz do sistema, tomou o
+// microfone embutido: enquanto isso, pelo caminho comum, a nossa voz chegaria
+// quase inaudível.
+type takenMic struct {
+	seen int // vezes seguidas em que isso foi visto
+	on   bool
+}
+
+// takenChecks: o microfone leva um instante para voltar ao normal depois que uma
+// unidade de voz fecha (a nossa, por exemplo); uma vez só não basta.
+const takenChecks = 2
+
+// update recebe o estado do microfone agora. ours diz se a nossa unidade de voz
+// está aberta: ela mesma deixa os canais à mostra, então nesse caso só se sabe que
+// acabou quando ninguém mais está gravando.
+func (t *takenMic) update(m micState, ours bool) {
+	switch {
+	case !m.shared:
+		*t = takenMic{}
+	case ours:
+	case !m.raw:
+		*t = takenMic{}
+	default:
+		t.seen++
+		t.on = t.seen >= takenChecks
+	}
+}
+
 // wantEcho diz se a unidade de voz deve estar em uso. leaky é a saída em que o
 // microfone já ouviu os nossos avisos sonoros: é caixa de som, seja o que for
-// que o sistema diga dela.
-func wantEcho(mode string, r audioRoute, leaky string) bool {
+// que o sistema diga dela. taken: outro programa tomou o microfone (takenMic).
+func wantEcho(mode string, r audioRoute, leaky string, taken bool) bool {
 	switch mode {
 	case EchoOn:
 		return true
 	case EchoOff:
 		return false
 	}
-	return r.kind == outputSpeaker || (leaky != "" && r.output == leaky)
+	return r.kind == outputSpeaker || taken || (leaky != "" && r.output == leaky)
 }
 
 // SetEchoMode escolhe quando cancelar o eco: EchoAuto, EchoOn ou EchoOff. Se o
@@ -74,18 +111,64 @@ func (e *Engine) EchoMode() string {
 
 // EchoActive indica se o eco está sendo cancelado agora (só com o microfone
 // aberto).
-func (e *Engine) EchoActive() bool { return e.echoActive.Load() }
+func (e *Engine) EchoActive() bool { return e.echoActive.Load() || e.ownEcho.Load() }
 
 // OnSpeakers indica se o som está saindo por alto-falantes, até onde dá para
 // saber.
 func (e *Engine) OnSpeakers() bool {
 	e.dev.mu.Lock()
 	defer e.dev.mu.Unlock()
-	return e.dev.route.kind == outputSpeaker || (e.dev.leaky != "" && e.dev.route.output == e.dev.leaky)
+	return e.dev.route.kind == outputSpeaker || (e.dev.leaky != "" && e.dev.route.output == e.dev.leaky) || e.echoHeard.Load()
 }
 
-// EchoCancellationAvailable indica se o sistema oferece cancelamento de eco.
-func EchoCancellationAvailable() bool { return vpAvailable }
+// BetterMic devolve o nome do microfone do Mac quando o que está em uso é o de um
+// fone Bluetooth em modo de chamada, que deixa em qualidade de telefone a nossa voz
+// e tudo o que se ouve no fone. "" se não é o caso. Não trocamos sozinhos: com a
+// tampa fechada o microfone do Mac fica mudo, e isso o sistema não diz.
+func (e *Engine) BetterMic() string {
+	e.dev.mu.Lock()
+	defer e.dev.mu.Unlock()
+	return e.dev.route.betterMic
+}
+
+// SystemEchoCancellation indica se o cancelamento de eco é o do sistema, que tira
+// do microfone o som de todos os programas. O próprio (aec.go) só conhece o que
+// este app toca.
+func SystemEchoCancellation() bool { return vpAvailable }
+
+// wantOwnEchoLocked diz se o cancelador próprio deve estar em uso: onde o sistema
+// não oferece um, ou o recusou. Lá não dá para saber se a saída é um fone, então
+// ele fica sempre à escuta; sem eco, não muda nada no som.
+func (e *Engine) wantOwnEchoLocked() bool {
+	return e.dev.wantCapture && e.dev.echoMode != EchoOff &&
+		(!vpAvailable || wantEcho(e.dev.echoMode, e.dev.route, e.dev.leaky, false))
+}
+
+// useOwnEcho liga ou desliga o cancelador próprio.
+func (e *Engine) useOwnEcho(on bool) {
+	if on == e.ownEcho.Load() {
+		return
+	}
+	e.echoRef.reset()
+	e.echoHeard.Store(false)
+	e.ownEcho.Store(on)
+	e.regain.Store(true)
+}
+
+// cancelEcho tira do quadro do microfone o que este app tocou no alto-falante.
+func (e *Engine) cancelEcho(mic []float64) {
+	if !e.ownEcho.Load() {
+		e.aec = nil
+		return
+	}
+	if e.aec == nil {
+		e.aec = newEchoCanceller()
+	}
+	played := make([]float64, len(mic))
+	e.echoRef.next(played)
+	e.aec.run(mic, played)
+	e.echoHeard.Store(e.aec.heard > 0)
+}
 
 // startVPLocked passa o áudio para a unidade de voz. Se o sistema recusar, a
 // recusa fica anotada: só se tenta de novo quando algo mudar.
@@ -179,12 +262,17 @@ func (e *Engine) checkRoute() (changed bool, err error) {
 
 func (e *Engine) updateRouteLocked() {
 	if vpAvailable {
-		e.dev.route = currentRoute(e.dev.inChoice, e.dev.outChoice)
+		route, mic := currentRoute(e.dev.inChoice, e.dev.outChoice)
+		if !route.sameDevices(e.dev.route) {
+			e.dev.taken = takenMic{}
+		}
+		e.dev.route = route
+		e.dev.taken.update(mic, e.dev.vp != nil)
 	}
 }
 
 func (e *Engine) wantVPLocked() bool {
-	return vpAvailable && e.dev.wantCapture && wantEcho(e.dev.echoMode, e.dev.route, e.dev.leaky) &&
+	return vpAvailable && e.dev.wantCapture && wantEcho(e.dev.echoMode, e.dev.route, e.dev.leaky, e.dev.taken.on) &&
 		(e.dev.refused == nil || !e.dev.refused.sameDevices(e.dev.route))
 }
 
