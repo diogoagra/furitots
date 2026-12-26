@@ -46,8 +46,18 @@ por este motor; ver [Comparação com o Chrome](#comparação-com-o-chrome).
   mas desaba em milissegundos. Sem tom firme (voz rouca), a certeza da rede só
   vale depois de 100 ms com o nível firme. Um chiado que dura (palmas, passos)
   só conta como consoante de sopro se a rede ouvir fala nele. A decisão é tomada
-  60 ms depois, já sabendo o que veio em seguida (`audio/engine.go`, `txFrame`);
-  custa esses 60 ms de atraso. Vale igual para os dois tipos de supressão.
+  60 ms depois, já sabendo o que veio em seguida (`audio/engine.go`, `txFrame`).
+  Vale igual para os dois tipos de supressão.
+
+  Esses 60 ms só são gastos com o microfone fechado ou numa pausa, onde há o que
+  decidir. Com a fala em andamento a espera cai para 20 ms (`Engine.ahead`): somada
+  à supressão de ruído, a voz sai 40 ms depois de entrar, em qualquer modo de
+  transmissão (`TestSpeechDelay`; até a 1.3.0 eram 80). O que se ganha é
+  recuperado no começo de cada trecho, como descrito abaixo em "Começo e fim das
+  frases"; a espera volta 160 ms depois da última voz, prolongando o som ambiente
+  por 40 ms. Nas mesmas gravações o começo e o fim das frases ficaram iguais aos
+  da 1.3.0 (`EvalSpeechEdges`) e o teclado sintético continua sem abrir o
+  microfone (`EvalKeyboard`).
 
   Depois de aberto, o microfone **fica aberto até 1 s sem voz** (`holdFrames`):
   as pausas entre palavras e entre frases seguem na transmissão, e uma sílaba
@@ -112,33 +122,51 @@ por este motor; ver [Comparação com o Chrome](#comparação-com-o-chrome).
   As vozes dessas medidas são sintetizadas ou de leitores gravados: o que elas
   não dizem é como fica a **sua** voz, no seu microfone. Para comparar de
   ouvido, o "Testar: ouvir minha voz" do painel do microfone, trocando o tipo.
-  Sussurro: na detecção de voz, só abre se a rede o reconhecer (não foi medido).
+  Sussurro: na detecção de voz, só abre se a rede o reconhecer (medido só com a
+  voz sussurrada do macOS: 99% dela chega).
 - **Começo e fim das frases**: a voz só é confirmada depois de a palavra ter
   começado (a consoante inicial não tem tom), então os últimos 400 ms não
   transmitidos ficam guardados e a transmissão começa onde o som começou,
   passando por cima da parada de um "p" ou "t" se houver uma sílaba antes dela
   ("**se** precisar"). O trecho a mais entra numa fila e o atraso é recuperado
   em seguida, tirando períodos inteiros da voz (até 25% mais rápido, sem mudar
-  o tom) e nas pausas. Numa pausa com o microfone aberto o RNNoise apaga a
+  o tom) e nas pausas. Um sussurro não tem períodos para tirar: depois de 400 ms
+  sem tom nenhum o próprio sopro é encurtado (`breathAfter`; na fala normal um
+  trecho assim não passa de 280 ms, e as consoantes ficam inteiras). Na voz
+  sussurrada do macOS a fila de envio cai de 390 para 243 ms na mediana e zera
+  em alguns segundos. Numa pausa com o microfone aberto o RNNoise apaga a
   consoante de sopro que abre a palavra seguinte; ela é devolvida quando a voz é
   confirmada. Para medir com gravações de
   fala (cada avaliação mostra os dois tipos de supressão):
   `FURITO_SPEECH=a.wav,b.wav go test ./audio/ -run 'EvalSpeechEdges|EvalNoiseSuppression|EvalRealSpeech' -v`
   e, para o teclado, `FURITO_EVAL=1 go test ./audio/ -run EvalKeyboard -v`.
 - **Ganho automático** (`audio/micgain.go`): leva a voz a um volume só, de −6 a
-  +26 dB. É aplicado na saída, 60 ms depois de medido, e a medida anda depressa
+  +26 dB. É aplicado na saída, depois de medido, e a medida anda depressa
   no primeiro meio segundo de voz: a primeira frase já sai no volume certo. Só
   mede voz confirmada, quase ignora o que fica 10 dB abaixo da sua voz e não
   sobe a ponto de o ruído que sobrou passar de −42 dBFS. Recomeça ao trocar de
   microfone.
-- **Cancelamento de eco** (`audio/echo.go`, só no macOS): com caixas de som, a
-  voz dos outros sai pelo alto-falante, entra no microfone e volta para eles. A
-  unidade de processamento de voz do macOS (`audio/vpio_darwin.c`) tira do
+- **Cancelamento de eco** (`audio/echo.go`): com caixas de som, a voz dos outros
+  sai pelo alto-falante, entra no microfone e volta para eles. No macOS quem
+  resolve é o sistema; no Windows, um cancelador próprio (logo abaixo).
+
+  **No macOS**, a unidade de processamento de voz do macOS (`audio/vpio_darwin.c`) tira do
   microfone tudo o que o Mac toca, inclusive jogo e música de outros programas.
   No **Automático** (o padrão) ela liga quando a saída é um alto-falante do Mac,
   um monitor ou uma TV, e desliga quando um fone é plugado. USB e Bluetooth tanto
   podem ser fone como caixa: ficam sem ela até o microfone ouvir um aviso sonoro
   do app (ou escolha "Sempre"). Vale nos dispositivos escolhidos no app.
+
+  Também liga, mesmo com fone, quando **outro programa toma o microfone do Mac**.
+  Enquanto algum programa usa a unidade de voz do macOS, o microfone embutido
+  aparece para todos como três canais crus, bem mais baixos
+  ([bug 1896938 da Mozilla](https://bugzilla.mozilla.org/show_bug.cgi?id=1896938)),
+  e quem o abre do jeito comum quase não se ouve. O app confere isso uma vez por
+  segundo (`takenMic`) e passa a usar a unidade de voz até ninguém mais estar
+  gravando. O contrário também acontece: com o cancelamento ligado, um programa que
+  grave o microfone embutido do jeito comum (o OBS, por exemplo) recebe a voz
+  baixa; para ele, use outro microfone ou "Desligado". Conferida só a detecção; a
+  diferença de volume não foi medida neste app.
 
   Medido com o motor do app e a unidade de verdade, numa placa de som virtual, com
   o eco de uma sala simulada chegando ao microfone 6 e 18 dB abaixo da voz de quem
@@ -157,7 +185,30 @@ por este motor; ver [Comparação com o Chrome](#comparação-com-o-chrome).
   incluindo o Isolamento de Voz da Apple (que remove digitação até durante a
   fala); o painel do microfone tem um botão que abre esse seletor.
 
-  **Sem cancelamento** (Windows, "Desligado", caixa que o app não reconheceu), o
+  **No Windows** (e no macOS, se o sistema recusar a unidade de voz) entra o
+  cancelador próprio (`audio/aec.go`). O app sabe o que mandou para o
+  alto-falante; o cancelador aprende como isso chega ao microfone e o subtrai, e
+  um segundo passo abaixa o que sobra (a distorção da caixa, o fim da
+  reverberação). Procura o eco em até 360 ms de atraso, o que cobre uma caixa
+  Bluetooth, e reaprende sozinho quando o volume ou a sala mudam. De fone não há
+  eco para encontrar, e o microfone sai igual ao que entrou, só 10 ms depois. Só
+  tira o que **este app** toca (vozes, avisos, soundboard): o som de um jogo que
+  saia pela caixa continua com a supressão de ruído. Custa cerca de 3% de um
+  núcleo (Apple M4), só enquanto os outros falam.
+
+  Medido em salas simuladas (`EvalEchoCanceller`, 6 vozes): com os outros falando
+  sozinhos o eco sai 17 a 36 dB mais baixo depois de 5 s, perto do ruído da sala;
+  no primeiro segundo, 2 a 17 dB; falando junto com eles, a nossa voz perde 0,2 a
+  0,6 dB (1,4 com o eco mais alto que ela). No motor inteiro (`EvalEcho`, 4
+  vozes), somado à proteção abaixo e com o eco 12 dB abaixo da nossa voz: o
+  microfone abre 2% do tempo em vez de 85%, e o eco sai a −73 dBFS em vez de −37.
+  Com o eco tão alto quanto a voz: 21% em vez de 92%, e −44 em vez de −27. A nossa
+  fala chega igual nos dois. Em tempo real, no macOS com uma placa de som virtual
+  que devolve ao microfone tudo o que toca, o eco some depois do primeiro segundo,
+  fora uma ou outra sílaba. **Nunca rodou num Windows de verdade**, nem com
+  alto-falantes e microfone reais.
+
+  **Sem cancelamento** ("Desligado", caixa que o app não reconheceu no macOS), o
   motor se protege como pode: enquanto os outros falam, o ganho automático não
   aprende com a voz deles e o microfone só abre com o que chega a até 12 dB abaixo
   da voz de quem o usa (`Engine.echoRisk`). Com fone, percebido pelos avisos
@@ -173,7 +224,40 @@ por este motor; ver [Comparação com o Chrome](#comparação-com-o-chrome).
   direito no botão abre a pasta.
 - **Recepção**: buffer de jitter adaptativo por pessoa, reconstrução de pacote
   perdido (FEC/PLC), nivelamento opcional do volume de cada voz e limitador
-  na soma. O nivelamento sobe até 8× (+18 dB) quem chega baixo e só mede o
+  na soma. Quando a rede trava e a fila seca, a voz é prolongada por até 60 ms,
+  sumindo, em vez de parar com um estalo, e volta emendada. O atraso que a travada
+  deixa é devolvido com a pessoa ainda falando, tocando até 12,5% mais rápido sem
+  mudar o tom; se a rede trava duas vezes em 30 s, ele fica, porque é o que cobre a
+  travada seguinte (`stream.drain`). Medido com a rede simulada, uma leitura
+  gravada e 1 min por linha (1.3.0 → agora):
+
+  | Rede | Falhas | Estalos | Silêncio | Fila (mediana) |
+  |---|---|---|---|---|
+  | boa | 0 → 0 | 0 → 0 | 0 → 0 ms | 20 → 20 ms |
+  | Wi-Fi comum (oscila 8 ms) | 3 → 3 | 2 → 0 | 60 → 0 ms | 100 → 80 ms |
+  | Wi-Fi ruim (oscila 20 ms) | 4 → 3 | 2 → 0 | 110 → 10 ms | 170 → 160 ms |
+  | trava 150 ms a cada 5 s | 12 → 2 | 2 → 0 | 120 → 90 ms | 140 → 140 ms |
+  | trava 300 ms a cada 10 s | 6 → 2 | 3 → 0 | 270 → 400 ms | 290 → 290 ms |
+
+  Na última linha há mais silêncio porque a segunda travada pega a fila já
+  devolvida. Uma travada isolada de 200 ms deixava 200 ms de atraso até a pessoa
+  parar de falar; agora ele some em alguns segundos.
+
+  **Estéreo**: um bot de música que transmite em estéreo toca em estéreo (até a
+  1.3.0 os dois lados eram somados). Cada voz é guardada como o meio e a
+  diferença dos lados; o nível, o tom e onde encurtar a fila são decididos pelo
+  meio, e a diferença acompanha, para a imagem não andar. Com o cancelamento de
+  eco agindo a saída continua mono: é o que ele recebe, e não foi verificado se a
+  unidade de voz do macOS cancelaria um eco estéreo tão bem. A gravação da
+  conversa e os sons do soundboard também são mono.
+
+  **Limitador da saída**: com o volume de alguém em 200% ou 400% o teto é atingido
+  a toda hora (6 a 33% do tempo a 400%). O ganho desce antes de o pico chegar,
+  olhando 5 ms à frente, em vez de cair de um golpe: a 400%, nos piores 10% dos
+  trechos limitados, a distorção fica 1 a 7 dB mais baixa. No volume normal ele
+  quase nunca age. São 5 ms a mais de atraso.
+
+  O nivelamento sobe até 8× (+18 dB) quem chega baixo e só mede o
   que fica 8 dB acima do ruído de fundo da própria pessoa: um microfone
   aberto com ruído e ninguém falando não é amplificado. O volume por pessoa
   (até 400%) vem depois dele.

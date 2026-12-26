@@ -310,7 +310,7 @@
       groups: { server: [], channel: [] },
       bookmarks: [],
       hotkeys: { ptt: '', toggleMute: '', toggleDeafen: '', soundStop: '', global: false, errors: {} },
-      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: false, onSpeakers: false, echoCancellationAvailable: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
+      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: false, onSpeakers: false, echoSystem: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', betterMic: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
     };
   }
   // Uma aba de servidor, como vem no resumo do backend (state.tabs e evento "tabs").
@@ -1329,6 +1329,7 @@
     const vadMode = au.vadMode === 'level' || au.vadMode === 'ptt' ? au.vadMode : 'auto';
     const nsOn = au.noiseSuppression !== false;
     const nsMode = au.noiseMode === 'classic' ? 'classic' : 'neural';
+    $('btHint').hidden = !au.betterMic;
     $('optNS').checked = nsOn;
     $('nsModeRow').hidden = !nsOn;
     if (document.activeElement !== $('nsMode')) $('nsMode').value = nsMode;
@@ -1339,13 +1340,15 @@
     $('optAGC').checked = au.autoGain !== false;
     const echoMode = au.echoMode === 'on' || au.echoMode === 'off' ? au.echoMode : 'auto';
     if (document.activeElement !== $('echoMode')) $('echoMode').value = echoMode;
-    $('echoHint').hidden = au.echoCancellationAvailable === false || echoMode === 'off';
-    $('echoHint').textContent = au.echoActive ? 'Ligado agora: tira do microfone tudo o que o Mac está tocando.'
-      : echoMode === 'auto' ? 'Liga sozinho quando o som sai pelos alto-falantes. Com caixa USB ou Bluetooth, escolha "Sempre".'
+    const echoOwn = au.echoSystem === false;
+    $('echoHint').hidden = echoMode === 'off';
+    $('echoHint').textContent = echoOwn ? 'Tira do microfone as vozes, os avisos e o soundboard que saem pelas caixas de som. O som de outros programas não.'
+      : au.echoActive ? 'Ligado agora: tira do microfone tudo o que o Mac está tocando.'
+      : echoMode === 'auto' ? 'Liga sozinho quando o som sai pelos alto-falantes, ou quando outro programa está em chamada com o microfone do Mac. Com caixa USB ou Bluetooth, escolha "Sempre".'
         : 'Entra em ação quando o microfone abre.';
-    $('optAECRow').hidden = au.echoCancellationAvailable === false;
+    $('echoMode').querySelector('[value="on"]').hidden = echoOwn; // lá ele está sempre à escuta: é o mesmo que o automático
     $('aecHint').hidden = !au.echoActive || au.micMode === 'isolation';
-    $('speakerHint').hidden = echoMode !== 'off' || au.echoCancellationAvailable === false || !au.onSpeakers;
+    $('speakerHint').hidden = echoMode !== 'off' || !au.onSpeakers;
     $('micModeRow').hidden = !au.echoActive || !au.micMode;
     $('micModeName').textContent = MIC_MODE[au.micMode] || 'Padrão';
     $('micModeName').classList.toggle('on', au.micMode === 'isolation');
@@ -1833,6 +1836,7 @@
     $('optAGC').addEventListener('change', (e) => run('SetAutoGain', [e.target.checked]));
     $('echoMode').addEventListener('change', (e) => run('SetEchoMode', [e.target.value]));
     $('micModeBtn').addEventListener('click', () => run('ShowMicModes'));
+    $('btUseMac').addEventListener('click', () => { if (state.audio.betterMic) run('SetInputDevice', [state.audio.betterMic]); });
     $('optNotify').addEventListener('change', (e) => run('SetNotifySounds', [e.target.checked]));
     $('notifyPack').addEventListener('change', (e) => run('SetNotifyPack', [e.target.value]));
     $('notifyImport').addEventListener('click', async () => {
@@ -4321,6 +4325,16 @@
         await pick('neural');
         const back = state.audio.noiseSuppression === true && state.audio.noiseMode === 'neural' && !$('nsModeRow').hidden;
         chk('noiseMode', start && classic && off && back, JSON.stringify({ start, classic, off, back }));
+      }
+      // fone Bluetooth: a sugestão aparece só com o microfone dele, e um clique troca para o do Mac
+      {
+        const start = $('btHint').hidden;
+        await call('SetInputDevice', 'AirPods'); await wait(30);
+        const shown = !$('btHint').hidden && state.audio.betterMic === 'Microfone (MacBook Pro)';
+        $('btUseMac').click(); await wait(30);
+        const swapped = $('btHint').hidden && state.audio.inputDevice === 'Microfone (MacBook Pro)';
+        await call('SetInputDevice', ''); await wait(30);
+        chk('bluetoothMic', start && shown && swapped, JSON.stringify({ start, shown, swapped }));
       }
       // cancelamento de eco: automático por padrão; o aviso só aparece desligado nos alto-falantes
       {

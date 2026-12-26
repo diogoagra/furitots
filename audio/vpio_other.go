@@ -14,7 +14,7 @@ func startVP(*Engine, string, string) (*vpUnit, error) {
 
 func (*vpUnit) stop() {}
 
-func currentRoute(string, string) audioRoute { return audioRoute{} }
+func currentRoute(string, string) (audioRoute, micState) { return audioRoute{}, micState{} }
 
 func MicrophoneMode() string { return "" }
 

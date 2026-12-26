@@ -160,6 +160,10 @@
 <!-- Popover: microfone -->
 <div class="popover" id="popCapture" hidden>
   <div class="pop-title">Microfone</div>
+  <div class="bt-hint" id="btHint" hidden>
+    <span class="small">O microfone de um fone Bluetooth deixa a sua voz, e tudo o que você ouve nele, em qualidade de telefone.</span>
+    <button class="btn small" id="btUseMac" type="button" title="Você continua ouvindo pelo fone. Com a tampa do Mac fechada, o microfone dele não funciona.">Usar o microfone do Mac</button>
+  </div>
   <label class="check"><input type="checkbox" id="optNS"> Supressão de ruído</label>
   <div class="micmode" id="nsModeRow"><span>Tipo:</span><select id="nsMode" aria-label="Tipo de supressão de ruído">
     <option value="neural">Neural (RNNoise)</option>
