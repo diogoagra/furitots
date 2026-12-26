@@ -66,5 +66,7 @@ O que ainda não tem equivalente:
 
 - Soundboard: sem o `afconvert` do macOS, só WAV (ou qualquer formato se
   houver `ffmpeg`). MP3/M4A precisam de um decodificador a mais.
-- Cancelamento de eco e modos de microfone (recursos do macOS).
+- Modos de microfone (recurso do macOS). O cancelamento de eco é próprio do app e
+  só tira o que o app toca; ainda não rodou num Windows de verdade
+  ([áudio](audio.md)).
 - Instalador.
