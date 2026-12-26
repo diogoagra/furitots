@@ -92,6 +92,29 @@ Cada servidor fica numa aba. A barra de abas aparece quando há duas ou mais.
   gravação da conversa (uma por vez; grava as vozes daquele servidor e a sua
   enquanto você fala nele) e compartilhamento de tela.
 
+## Ícone na barra de menus e na bandeja
+
+O app põe um ícone na barra de menus do macOS ou na bandeja do Windows, ao
+lado do relógio. Ele mostra o que está acontecendo sem precisar da janela:
+
+| Ícone | Quer dizer |
+|---|---|
+| Fone apagado (cinza no Windows) | Sem conexão |
+| Fone | Conectado, em silêncio |
+| Fone com barras de som (verde no Windows) | A sua voz está sendo transmitida |
+| Microfone riscado | Microfone mutado |
+| Fone riscado | Alto-falantes mutados |
+
+No menu do ícone: abrir a janela, a que servidor você está conectado, mutar o
+microfone, mutar os alto-falantes, ficar ausente (sem mensagem) e sair. No
+Windows, o clique com o botão esquerdo abre a janela direto.
+
+**Fechar a janela não encerra o app:** a conexão e o microfone seguem ligados,
+e o app volta pelo ícone (ou pelo Dock). Para sair de vez, use "Sair do Furito
+TS" no menu do ícone, Cmd+Q no macOS ou Conexões → Sair no Windows. Se preferir
+que fechar a janela encerre o app, desmarque a opção em Ajustes → Conexão → *Ao
+fechar a janela*.
+
 ## Ícones, avatares e descrições
 
 - Os ícones à direita do apelido (grupo do canal, grupos do servidor, ícone do

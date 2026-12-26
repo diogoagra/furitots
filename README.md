@@ -83,6 +83,9 @@
 - Moderação e administração: mover, expulsar, banir, cutucar, dar a palavra;
   criar e editar canais; grupos e permissões; arquivos do canal.
 - Atalhos globais de teclado, que funcionam com o app em segundo plano.
+- Ícone na barra de menus (macOS) ou na bandeja (Windows): mostra o estado do
+  microfone, tem os controles principais e mantém o app aberto com a janela
+  fechada.
 
 **Além do cliente original**
 
@@ -235,6 +238,7 @@ flowchart LR
     BE --> AU["audio/<br>motor de voz"]
     AU --> RN["audio/rnnoise/<br>RNNoise"]
     BE --> HK["hotkey/<br>atalhos globais"]
+    BE --> TR["tray/<br>ícone na barra de menus"]
     BE --> SC["screencap/<br>captura de tela"]
 ```
 

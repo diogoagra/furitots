@@ -17,9 +17,13 @@ O que o app ainda não faz ou faz com ressalvas. O que está planejado fica em
   que são com você (cutucada, ser movido, expulso ou banido, a conexão cair
   ou voltar). Conferido com dois servidores TeamSpeak 6 de teste e por
   medição; ouvir dois servidores ao mesmo tempo não foi julgado de ouvido.
+- Ícone na barra de menus/bandeja: em tela cheia no macOS, fechar a janela só
+  sai dela, sem escondê-la. Com a janela fechada, uma cutucada toca o aviso
+  sonoro, mas a janela dela só é vista ao abrir o app. No Windows o ícone
+  compila, mas nunca foi visto funcionando.
 - Arquivos de canal são carregados inteiros na memória (limite de 256 MB).
 - Scripts: rodam dentro da janela do app, então valem enquanto ele está
-  aberto; com a janela minimizada por muito tempo, o sistema pode atrasar os
+  aberto; com a janela minimizada ou fechada por muito tempo, o sistema pode atrasar os
   temporizadores (`ts.every`, `ts.at`) — isso ainda não foi medido. No macOS,
   erros que nascem numa chamada do `ts` (um pedido recusado, por exemplo) saem
   sem o número da linha; os do próprio código saem com ele. Os scripts não

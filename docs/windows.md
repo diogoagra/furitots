@@ -49,6 +49,10 @@ O que já tem equivalente no Windows (só compila; lógica testada no Mac):
 
 - Atalhos globais e apertar-para-falar (`hotkey/hotkey_windows.go`, por
   consulta ao teclado a cada 10 ms; a tecla não é "engolida").
+- Ícone na bandeja (`tray/tray_windows.go`): menu, cor conforme o estado e, na
+  primeira vez em que a janela é fechada, um aviso de que o app continua
+  aberto. O Windows 11 costuma guardar os ícones novos atrás da setinha ao lado
+  do relógio; dá para arrastá-lo para fora.
 - Avisos sonoros: os pacotes de sons são WAV sem compressão, que o app lê
   sem ajuda de outro programa.
 - Identidades em `%AppData%\FuritoTS\identidades.json`.

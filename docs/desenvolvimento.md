@@ -12,6 +12,7 @@ ajudam a mexer nele sem um servidor de verdade por perto.
 | `audio/` | Captura e reprodução nativas, Opus, tratamento do microfone (supressão de ruído, ganho automático, detecção de voz), buffer de jitter, vozes modificadas, soundboard, gravação |
 | `audio/rnnoise/` | O RNNoise 0.2 (código C da Xiph.Org, licença BSD, sem alterações) e a ligação com o Go; a origem e o que é do projeto estão em [`ORIGEM.md`](../audio/rnnoise/ORIGEM.md) |
 | `hotkey/` | Atalhos globais de teclado (macOS e Windows) |
+| `tray/` | O ícone na barra de menus do macOS e na bandeja do Windows: o desenho de cada estado (feito em código, `icon.go`), o menu e a parte nativa de cada sistema. O que ele mostra e o que cada escolha faz é decidido em `backend/tray.go` |
 | `screencap/` | Captura de tela para o compartilhamento (ScreenCaptureKit no macOS) e um padrão de teste |
 | `backend/` | Liga protocolo e áudio e expõe a API e os eventos que a interface usa: estado, identidades, favoritos, avisos sonoros (sintetizados em `builtinsounds.go`), scripts, gravação, compartilhamento de tela. Cada servidor conectado (cada aba) é uma `conn` (`conn.go`, `tabs.go`); a janela chega à API por `Bridge.Call(aba, método, argumentos)` (`bridge.go`), para um pedido nunca ir parar no servidor de outra aba |
 | `frontend/` | A interface, em HTML/CSS/JS puro (sem etapa de build). `bridge.js` fala com o backend ou, com `?mock`, com um backend simulado; `screen.js` é o compartilhamento de tela (WebRTC); `scripts.js` e `script-worker.js` rodam os scripts do usuário |

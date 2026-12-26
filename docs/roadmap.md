@@ -34,7 +34,7 @@ total fixo, que derruba transferências demoradas. O plano, em etapas:
 - Bate-papo: menções com `@`, "está digitando…", busca no histórico, barra de
   formatação.
 - Links `ts3server://` e convites.
-- Ícone na barra de menus/bandeja e modo compacto.
+- Modo compacto.
 - Abas de servidores: reabrir as do último uso ao iniciar; mutar e ausente
   por servidor.
 - Instalador para Windows, app do macOS assinado e atualização automática.
