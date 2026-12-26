@@ -27,9 +27,11 @@ type State struct {
 	AppAuthor        string             `json:"appAuthor"`
 	AppSite          string             `json:"appSite"` // site do autor
 	Screen           ScreenDTO          `json:"screen"`
-	Platform         string             `json:"platform"`  // darwin | windows | linux
-	PokePopup        bool               `json:"pokePopup"` // cutucadas abrem uma janela (senão, só o som)
-	Images           ImagesDTO          `json:"images"`    // imagens de fora em descrições e no banner
+	Platform         string             `json:"platform"`    // darwin | windows | linux
+	PokePopup        bool               `json:"pokePopup"`   // cutucadas abrem uma janela (senão, só o som)
+	Tray             bool               `json:"tray"`        // há ícone na barra de menus ou na bandeja nesta plataforma
+	CloseToTray      bool               `json:"closeToTray"` // fechar a janela deixa o app aberto nesse ícone
+	Images           ImagesDTO          `json:"images"`      // imagens de fora em descrições e no banner
 	Groups           GroupsDTO          `json:"groups"`
 	Bookmarks        []Bookmark         `json:"bookmarks"`
 	Hotkeys          HotkeysDTO         `json:"hotkeys"`

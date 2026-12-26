@@ -302,6 +302,8 @@
       appSite: '',
       platform: '',
       pokePopup: true,
+      tray: false,
+      closeToTray: true,
       images: { mode: 'ask', trusted: false },
       screen: { iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false },
       groups: { server: [], channel: [] },
@@ -354,6 +356,8 @@
       appSite: safeUrl(s.appSite) || '',
       platform: s.platform || '',
       pokePopup: s.pokePopup !== false,
+      tray: !!s.tray,
+      closeToTray: s.closeToTray !== false,
       images: { mode: /^(always|never)$/.test((s.images || {}).mode) ? s.images.mode : 'ask', trusted: !!(s.images || {}).trusted },
       screen: Object.assign({ iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false }, s.screen || {}),
       groups: { server: arr(groups.server), channel: arr(groups.channel) },
@@ -3159,6 +3163,9 @@
 
     $('setReconnect').checked = !!state.autoReconnect;
     $('setPokePopup').checked = state.pokePopup !== false;
+    $('setTraySec').hidden = !state.tray;
+    $('setCloseToTray').checked = state.closeToTray;
+    $('setTrayLabel').textContent = 'Continuar aberto ' + (state.platform === 'darwin' ? 'na barra de menus, no alto da tela' : 'na bandeja do sistema, ao lado do relógio');
     $('setImages').value = (state.images || {}).mode || 'ask';
     const nick = $('setNick');
     if (force || document.activeElement !== nick) nick.value = state.self.nickname || '';
@@ -3212,6 +3219,7 @@
     $('setReconnect').addEventListener('change', (e) => run('SetAutoReconnect', [e.target.checked]));
     $('setImages').addEventListener('change', (e) => run('SetRemoteImages', [e.target.value]));
     $('setPokePopup').addEventListener('change', (e) => run('SetPokePopup', [e.target.checked]));
+    $('setCloseToTray').addEventListener('change', (e) => run('SetCloseToTray', [e.target.checked]));
     const applyNick = () => {
       const name = $('setNick').value.trim();
       if (name.length < 3) { setSettingsNote('O apelido precisa ter pelo menos 3 caracteres.', ''); return; }
@@ -3954,6 +3962,18 @@
         const popup = openModals.length === 1 && state.pokePopup === true && topDlg().textContent.includes('cutucou');
         if (openModals.length) topDlg()._dismiss();
         chk('pokeOption', wasOn && quiet && logged && popup, JSON.stringify({ wasOn, quiet, logged, popup }));
+      }
+      // fechar a janela: a opção acompanha o estado, e o texto diz onde fica o ícone neste sistema
+      {
+        $('tbSettings').click(); const pane = settingsPane; showSettingsPane('connection'); await wait(20);
+        const box = $('setCloseToTray');
+        const shown = !$('setTraySec').hidden && box.offsetParent !== null && box.checked;
+        const text = $('setTrayLabel').textContent;
+        box.click(); await wait(20);
+        const off = state.closeToTray === false && !box.checked;
+        box.click(); await wait(20);
+        chk('closeToTray', shown && off && state.closeToTray && box.checked && text.includes(state.platform === 'darwin' ? 'barra de menus' : 'bandeja'), JSON.stringify({ shown, off, text }));
+        showSettingsPane(pane); $('setClose').click(); await wait(20);
       }
       // sobre: botão ao lado dos ajustes, com versão, autor e site; os ajustes não repetem isso
       {

@@ -20,6 +20,7 @@ import (
 	"furito-ts/audio"
 	"furito-ts/hotkey"
 	"furito-ts/screencap"
+	"furito-ts/tray"
 	"furito-ts/ts3"
 )
 
@@ -74,6 +75,7 @@ type App struct {
 	dirPicker  atomic.Pointer[DirPicker]
 	quit       atomic.Pointer[func()]
 	savePicker atomic.Pointer[SavePicker]
+	trayUpdate atomic.Pointer[func(tray.State)]
 	hotkeys    *hotkey.Manager
 	historyDir string
 	historyMu  sync.Mutex // um de cada vez nos arquivos de histórico
@@ -336,6 +338,7 @@ func (a *App) publish() {
 			c.sync(c.client.Snapshot())
 		}
 	}
+	a.updateTray(a.engine.Transmitting())
 	tabs := a.tabList()
 	switch {
 	case emit:
@@ -415,6 +418,9 @@ func (a *App) emitLoop() {
 			}
 			if self == lastSelf && tx == lastTx && level == lastLevel && prob == lastProb && sameIDs(talking, lastTalking) && slices.Equal(busy, lastBusy) {
 				continue
+			}
+			if tx != lastTx {
+				a.updateTray(tx)
 			}
 			lastTalking, lastSelf, lastTx, lastLevel, lastProb, lastBusy = talking, self, tx, level, prob, busy
 			ids := make([]int, len(talking))
@@ -748,6 +754,8 @@ func (c *conn) buildState() State {
 		Screen:           c.app.settings.Screen.dto(),
 		Platform:         runtime.GOOS,
 		PokePopup:        c.app.settings.PokePopup,
+		Tray:             tray.Available(),
+		CloseToTray:      c.app.settings.CloseToTray,
 		Images:           ImagesDTO{Mode: c.app.settings.RemoteImages, Trusted: snap.Server.UID != "" && c.app.settings.ImageServers[snap.Server.UID]},
 		Bookmarks:        append([]Bookmark{}, c.app.settings.Bookmarks...),
 		Groups:           GroupsDTO{Server: []GroupEntry{}, Channel: []GroupEntry{}},
@@ -1075,6 +1083,11 @@ type Settings struct {
 	// PokePopup: abrir uma janela quando alguém nos cutuca. Desligado, a
 	// cutucada só toca o aviso sonoro e aparece no registro do servidor.
 	PokePopup bool `json:"pokePopup"`
+	// CloseToTray: fechar a janela deixa o app aberto no ícone da barra de
+	// menus ou da bandeja. Desligado, fechar a janela encerra o app.
+	CloseToTray bool `json:"closeToTray"`
+	// TrayHintShown: o aviso de que o app continua na bandeja já apareceu.
+	TrayHintShown bool `json:"trayHintShown,omitempty"`
 }
 
 // SoundSetting é um som adicionado pelo usuário ao soundboard. O arquivo é
@@ -1103,6 +1116,7 @@ func loadSettings(path string) Settings {
 		NotifyPack:       "default",
 		AutoReconnect:    true,
 		PokePopup:        true,
+		CloseToTray:      true,
 	}
 	if data, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(data, &s)

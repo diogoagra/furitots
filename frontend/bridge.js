@@ -133,6 +133,7 @@
     const screenCfg = { stunUrl: '', turnUrl: '', turnUser: '', relayOnly: false, warned: params.has('warned') };
     const PEER_ID = 3;
     let pokePopup = true; // cutucadas abrem uma janela (senão, só o som)
+    let closeToTray = true; // fechar a janela deixa o app aberto no ícone
     const imagesCfg = { mode: 'ask', trusted: false }; // imagens de fora: só com clique, até o usuário liberar o servidor
     const UNMUTE_ERR = 'por segurança, um script não liga o microfone nem os alto-falantes: ele só pode mutar; quem desmuta é você';
     const peer = { sharingSid: '', out: null, in: null, received: 0, patternTimer: 0, tab: null }; // tab: a aba em que ele está
@@ -481,6 +482,8 @@
       st.appSite = 'https://diogoagra.dev';
       st.platform = params.get('platform') || 'darwin';
       st.pokePopup = pokePopup;
+      st.tray = true;
+      st.closeToTray = closeToTray;
       st.images = { mode: imagesCfg.mode, trusted: imagesCfg.trusted };
       st.screen = { iceServers: [], relayOnly: screenCfg.relayOnly, warned: screenCfg.warned, nativeCapture: false, stunUrl: screenCfg.stunUrl, turnUrl: screenCfg.turnUrl, turnUser: screenCfg.turnUser, hasTurn: !!screenCfg.turnUrl };
       st.groups = groups;
@@ -1114,6 +1117,7 @@
       },
       SetAutoReconnect(on) { autoReconnect = !!on; pushState(); return ok(null); },
       SetPokePopup(on) { pokePopup = !!on; pushState(); return ok(null); },
+      SetCloseToTray(on) { closeToTray = !!on; pushState(); return ok(null); },
       SetRemoteImages(mode) {
         if (!/^(ask|always|never)$/.test(mode)) return fail('opção de imagens desconhecida');
         imagesCfg.mode = mode; pushState(); return ok(null);
