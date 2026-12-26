@@ -29,7 +29,7 @@ func TestNeuralSuppression(t *testing.T) {
 	for f := 0; f < 250; f++ { // 5 s de ventilador
 		fr := fanNoise(rng, &lp, 300)
 		in := rmsFloat(fr)
-		feat := p.Process(fr, NoiseNeural, false)
+		feat := p.Process(fr, NoiseNeural)
 		if f >= 50 {
 			inE += in * in
 			outE += rmsFloat(fr) * rmsFloat(fr)
@@ -54,14 +54,14 @@ func TestNeuralSuppression(t *testing.T) {
 		for i := range fr {
 			fr[i] += voice[f*FrameSize+i]
 		}
-		feat := p.Process(fr, NoiseNeural, false)
+		feat := p.Process(fr, NoiseNeural)
 		out = append(out, fr...)
 		if f >= 20 && feat.Speech {
 			speech++
 		}
 	}
 	a, b := 20*FrameSize, 140*FrameSize
-	change := 20 * math.Log10(rmsFloat(out[a+NoiseDelay(NoiseNeural):b+NoiseDelay(NoiseNeural)])/rmsFloat(voice[a:b]))
+	change := 20 * math.Log10(rmsFloat(out[a+NoiseDelay:b+NoiseDelay])/rmsFloat(voice[a:b]))
 	t.Logf("voz sobre o ventilador: variação de nível %.2f dB, reconhecida em %d de 130 quadros", change, speech)
 	if math.Abs(change) > 1.5 {
 		t.Errorf("a voz foi alterada em %.1f dB", change)
@@ -90,7 +90,7 @@ func TestNeuralDelay(t *testing.T) {
 	out := make([]float64, 0, len(voice))
 	for f := 0; f < 150; f++ {
 		fr := append([]float64(nil), voice[f*FrameSize:(f+1)*FrameSize]...)
-		p.Process(fr, NoiseNeural, false)
+		p.Process(fr, NoiseNeural)
 		out = append(out, fr...)
 	}
 	a, b := 20*FrameSize, 140*FrameSize
@@ -107,8 +107,8 @@ func TestNeuralDelay(t *testing.T) {
 		}
 	}
 	t.Logf("atraso medido: %d amostras (semelhança %.3f)", bestLag, best)
-	if bestLag != NoiseDelay(NoiseNeural) {
-		t.Errorf("atraso medido de %d amostras, NoiseDelay diz %d", bestLag, NoiseDelay(NoiseNeural))
+	if bestLag != NoiseDelay {
+		t.Errorf("atraso medido de %d amostras, NoiseDelay diz %d", bestLag, NoiseDelay)
 	}
 	// (os filtros passa-altas giram a fase dos graves: a semelhança não chega a 1)
 	if best < 0.5 {
@@ -341,7 +341,7 @@ func TestNeuralFrameStartIsDenoised(t *testing.T) {
 // em que a rede ouve fala.
 func TestNeuralHissNeedsTheNetwork(t *testing.T) {
 	hiss := func(unheard bool) txSlot {
-		return txSlot{voice: make([]float64, FrameSize), sound: true, level: 800, snr: 15, high: 0.8, sustain: 0.8, rise: 1, unheard: unheard}
+		return txSlot{voice: make([]float64, FrameSize), sound: true, level: 800, snr: 15, high: 0.8, sustain: 0.8, unheard: unheard}
 	}
 	for _, unheard := range []bool{true, false} {
 		e, _ := newTestEngine(t)
@@ -360,14 +360,14 @@ func TestNoiseModeSwitchDropsOldAudio(t *testing.T) {
 	rng := rand.New(rand.NewSource(12))
 	v := &voiceSynth{f0: 150, amp: 8000, steady: true}
 	for f := 0; f < 50; f++ {
-		p.Process(v.next(FrameSize), NoiseNeural, false)
+		p.Process(v.next(FrameSize), NoiseNeural)
 	}
 	for f := 0; f < 50; f++ {
-		p.Process(ambient(rng), NoiseClassic, false)
+		p.Process(ambient(rng), NoiseClassic)
 	}
 	for f := 0; f < 5; f++ {
 		fr := ambient(rng)
-		p.Process(fr, NoiseNeural, false)
+		p.Process(fr, NoiseNeural)
 		if lvl := rmsFloat(fr); lvl > 100 {
 			t.Fatalf("ao voltar para o modo neural saiu áudio de antes da troca (nível %.0f no quadro %d)", lvl, f)
 		}

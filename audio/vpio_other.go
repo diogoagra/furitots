@@ -8,11 +8,13 @@ const vpAvailable = false
 
 type vpUnit struct{}
 
-func startVP(*Engine) (*vpUnit, error) {
+func startVP(*Engine, string, string) (*vpUnit, error) {
 	return nil, errors.New("cancelamento de eco do sistema só existe no macOS")
 }
 
 func (*vpUnit) stop() {}
+
+func currentRoute(string, string) audioRoute { return audioRoute{} }
 
 func MicrophoneMode() string { return "" }
 

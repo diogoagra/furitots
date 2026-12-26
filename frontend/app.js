@@ -292,7 +292,8 @@
     return {
       tab: 0, tabs: [],
       status: 'disconnected', error: '', host: '', reconnectAttempt: 0, autoReconnect: false,
-      server: { name: '', welcomeMessage: '', version: '', platform: '', maxClients: 0, uid: '', bannerUrl: '', bannerLink: '' },
+      server: { name: '', welcomeMessage: '', version: '', platform: '', maxClients: 0, uid: '', bannerUrl: '', bannerLink: '', iconId: 0, buttonUrl: '', buttonTooltip: '', buttonLink: '',
+        defaultServerGroup: 0, defaultChannelGroup: 0, defaultChannelAdminGroup: 0, permsRev: 0 },
       self: { clientId: 0, channelId: 0, nickname: '', muted: false, deafened: false, away: false, awayMessage: '', talkRequested: false, recordingSince: 0, whisper: { kind: '', id: 0, name: '' } },
       channels: [], clients: [],
       identity: { id: '', name: '', uid: '', securityLevel: 0 },
@@ -302,12 +303,14 @@
       appSite: '',
       platform: '',
       pokePopup: true,
+      tray: false,
+      closeToTray: true,
       images: { mode: 'ask', trusted: false },
       screen: { iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false },
       groups: { server: [], channel: [] },
       bookmarks: [],
       hotkeys: { ptt: '', toggleMute: '', toggleDeafen: '', soundStop: '', global: false, errors: {} },
-      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoCancellation: false, echoCancellationAvailable: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
+      audio: { effect: 'normal', effects: [], vadMode: 'auto', vadThreshold: 300, vadFloor: 0, noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: false, onSpeakers: false, echoCancellationAvailable: true, normalizeVoices: true, micTest: false, micMode: '', outputVolume: 100, soundboardVolume: 80, soundboardPlaying: false, sounds: [], captureAvailable: true, inputDevice: '', outputDevice: '', notifySounds: true, notifyPack: '', notifyPacks: [], inputDevices: [], outputDevices: [], inputChoice: '', outputChoice: '' },
     };
   }
   // Uma aba de servidor, como vem no resumo do backend (state.tabs e evento "tabs").
@@ -354,6 +357,8 @@
       appSite: safeUrl(s.appSite) || '',
       platform: s.platform || '',
       pokePopup: s.pokePopup !== false,
+      tray: !!s.tray,
+      closeToTray: s.closeToTray !== false,
       images: { mode: /^(always|never)$/.test((s.images || {}).mode) ? s.images.mode : 'ask', trusted: !!(s.images || {}).trusted },
       screen: Object.assign({ iceServers: [], relayOnly: false, warned: false, nativeCapture: false, stunUrl: '', turnUrl: '', turnUser: '', hasTurn: false }, s.screen || {}),
       groups: { server: arr(groups.server), channel: arr(groups.channel) },
@@ -414,7 +419,7 @@
       for (const ch of state.channels) if (ch.parentId) hasKids.add(ch.parentId);
 
       const rows = [];
-      rows.push(`<div class="row server" data-type="server" data-id="0">${icon('server', 'row-ic')}<span class="label">${esc(state.server.name || state.host || 'Servidor')}</span></div>`);
+      rows.push(`<div class="row server" data-type="server" data-id="0">${icon('server', 'row-ic')}<span class="label">${esc(state.server.name || state.host || 'Servidor')}</span>${state.server.iconId ? '<span class="flags">' + iconHtml({ id: state.server.iconId, title: 'Ícone do servidor' }) + '</span>' : ''}</div>`);
 
       let hideBelow = -1;
       for (const ch of state.channels) {
@@ -636,6 +641,18 @@
   const kv = (k, vHtml) => `<span class="k">${k}:</span><span class="v">${vHtml}</span>`;
   const blk = (k, bodyHtml) => `<div class="blk"><div class="k">${k}:</div>${bodyHtml}</div>`;
 
+  // O botão do servidor: uma imagem (ou só o texto) que leva a um endereço.
+  function serverButtonHtml(s) {
+    const url = httpUrl(s.buttonUrl), link = safeUrl(s.buttonLink);
+    if (!url && !link) return '';
+    const policy = imagePolicy();
+    const img = url && policy !== 'link' ? imageHtml(url, policy, 'srv-button') : '';
+    const loaded = img.indexOf('<img') === 0;
+    const text = s.buttonTooltip ? esc(s.buttonTooltip) : link ? esc(link) : '';
+    const body = (loaded ? img : '') + (text ? ' ' + text : '');
+    return `<div class="srv-btn">${link && body ? linkHtml(link, body) : body}${loaded ? '' : img}</div>` + (img && !loaded ? imageNoteHtml(img) : '');
+  }
+
   function serverInfoHtml() {
     const s = state.server;
     const banner = httpUrl(s.bannerUrl);
@@ -654,7 +671,7 @@
         kv('Versão', esc(s.version) || NONE) +
         kv('Plataforma', esc(s.platform) || NONE) +
         kv('Clientes on-line', state.clients.filter((c) => c.type !== 1).length + (s.maxClients ? ' / ' + Number(s.maxClients) : '')) +
-      '</div>' +
+      '</div>' + serverButtonHtml(s) +
       blk('Mensagem de boas-vindas', richBlock(s.welcomeMessage, 'sem mensagem'));
   }
 
@@ -665,12 +682,16 @@
     flags.push(ch.isPermanent ? 'Permanente' : ch.isSemiPermanent ? 'Semipermanente' : 'Temporário');
     if (ch.hasPassword) flags.push('Protegido por senha');
     if (ch.neededTalkPower > 0) flags.push('Moderado (talk power ' + Number(ch.neededTalkPower) + ')');
-    return `<div class="info-title">${esc(channelLabel(ch))}</div>` +
+    const banner = httpUrl(ch.bannerUrl), policy = imagePolicy();
+    const img = !banner || policy === 'link' ? '' : imageHtml(banner, policy, 'srv-banner' + (ch.bannerMode === 1 ? ' stretch' : ''));
+    return img + (img && img.indexOf('<img') !== 0 ? imageNoteHtml(img) : '') +
+      `<div class="info-title">${esc(channelLabel(ch))}</div>` +
       '<div class="kv">' +
         kv('Tópico', ch.topic ? esc(ch.topic) : NONE) +
         kv('Codec', esc(codecName(ch.codec))) +
         kv('Qualidade', esc(ch.codecQuality)) +
         kv('Máx. clientes', ch.maxClients === -1 || ch.maxClients == null ? 'Ilimitado' : esc(ch.maxClients)) +
+        (ch.maxFamilyClients >= 0 ? kv('Máx. com os subcanais', esc(ch.maxFamilyClients)) : '') +
         kv('Clientes no canal', String(count)) +
         kv('Flags', esc(flags.join(', '))) +
       '</div>' +
@@ -1111,11 +1132,32 @@
   const iconTries = new Map();
   let iconTimer = 0;
 
-  function requestIcon(id) {
+  // Uma grade pode pedir centenas de ícones de uma vez: eles saem em fila, para
+  // não esbarrar na proteção do servidor contra excesso de comandos.
+  const iconQueue = [];
+  let iconBusy = 0;
+  function requestIcon(id, tab) {
     if (iconPending.has(id)) return;
     iconPending.add(id);
-    call('GetIcon', id).then((url) => iconCache.set(id, url || ''), () => iconCache.set(id, '')).then(() => {
+    iconQueue.push([id, tab]);
+    nextIcon();
+  }
+  function nextIcon() {
+    if (iconBusy >= 4 || !iconQueue.length) return;
+    const [id, tab] = iconQueue.shift();
+    iconBusy++;
+    (tab ? callOn(tab, 'GetIcon', id) : call('GetIcon', id)).then((url) => iconCache.set(id, url || ''), () => iconCache.set(id, '')).then(() => {
+      iconBusy--;
+      nextIcon();
       iconPending.delete(id);
+      // nos diálogos abertos o ícone entra no lugar do marcador
+      document.querySelectorAll(`.modal .gicon.ph[data-icon="${id}"]`).forEach((el) => {
+        const src = iconCache.get(id);
+        if (!src) { el.classList.add('none'); return; }
+        const img = document.createElement('img');
+        Object.assign(img, { className: 'gicon', src, title: el.title, alt: '' });
+        el.replaceWith(img);
+      });
       if (!iconCache.get(id)) {
         // falhou: tenta de novo mais tarde, até 3 vezes por conexão
         const tries = (iconTries.get(id) || 0) + 1;
@@ -1156,8 +1198,8 @@
     if (b) return `<span class="gicon builtin" style="background:${b[1]}" title="${title || b[2]}">${b[0]}</span>`;
     const src = iconCache.get(id);
     if (src) return `<img class="gicon" src="${esc(src)}" title="${title}" alt="">`;
-    if (src === undefined) requestIcon(id);
-    return src === '' ? '' : `<span class="gicon ph" title="${title}"></span>`;
+    if (src === undefined) requestIcon(id, ref.tab);
+    return src === '' ? '' : `<span class="gicon ph" data-icon="${id}" title="${title}"></span>`;
   }
 
   function flagHtml(cc) {
@@ -1295,12 +1337,16 @@
       ? 'Tira o ruído de fundo e a digitação, também enquanto você fala.'
       : 'Tira só o ruído constante (ventilador, chiado).';
     $('optAGC').checked = au.autoGain !== false;
-    $('optAEC').checked = !!au.echoCancellation;
+    const echoMode = au.echoMode === 'on' || au.echoMode === 'off' ? au.echoMode : 'auto';
+    if (document.activeElement !== $('echoMode')) $('echoMode').value = echoMode;
+    $('echoHint').hidden = au.echoCancellationAvailable === false || echoMode === 'off';
+    $('echoHint').textContent = au.echoActive ? 'Ligado agora: tira do microfone tudo o que o Mac está tocando.'
+      : echoMode === 'auto' ? 'Liga sozinho quando o som sai pelos alto-falantes. Com caixa USB ou Bluetooth, escolha "Sempre".'
+        : 'Entra em ação quando o microfone abre.';
     $('optAECRow').hidden = au.echoCancellationAvailable === false;
-    $('aecHint').hidden = !au.echoCancellation || au.micMode === 'isolation';
-    $('speakerHint').hidden = !!au.echoCancellation || au.echoCancellationAvailable === false ||
-      !/alto-falantes|alto falantes|speaker/i.test(au.outputDevice || '');
-    $('micModeRow').hidden = !au.echoCancellation || !au.micMode;
+    $('aecHint').hidden = !au.echoActive || au.micMode === 'isolation';
+    $('speakerHint').hidden = echoMode !== 'off' || au.echoCancellationAvailable === false || !au.onSpeakers;
+    $('micModeRow').hidden = !au.echoActive || !au.micMode;
     $('micModeName').textContent = MIC_MODE[au.micMode] || 'Padrão';
     $('micModeName').classList.toggle('on', au.micMode === 'isolation');
     $('optNormalize').checked = au.normalizeVoices !== false;
@@ -1664,6 +1710,7 @@
   }
   function onTabs(list) {
     state.tabs = normTabs(list);
+    window.FuritoAdmin.onTabs(state.tabs);
     tabsChanged();
     renderMeter();
   }
@@ -1689,6 +1736,7 @@
     if (state.status !== 'connected') { talkingSet = new Set(); talking = { clients: [], self: false, tx: talking.tx, micLevel: talking.micLevel || 0, voiceProb: talking.voiceProb || 0 }; }
     prevStatus = state.status;
     window.FuritoScreen.onState(state);
+    window.FuritoAdmin.onState(state);
     validateSelection();
     tabsChanged();
     renderTree();
@@ -1722,6 +1770,7 @@
       case 'settings': openSettings(); break;
       case 'about': openAbout(); break;
       case 'scripts': openScripts(); break;
+      case 'admin': if (!openModals.length) openAdmin(); break;
       case 'bookmarks': openBookmarks(); break;
       default: break;
     }
@@ -1782,7 +1831,7 @@
     $('optNS').addEventListener('change', (e) => run('SetNoiseSuppression', [e.target.checked]));
     $('nsMode').addEventListener('change', (e) => run('SetNoiseMode', [e.target.value]));
     $('optAGC').addEventListener('change', (e) => run('SetAutoGain', [e.target.checked]));
-    $('optAEC').addEventListener('change', (e) => run('SetEchoCancellation', [e.target.checked]));
+    $('echoMode').addEventListener('change', (e) => run('SetEchoMode', [e.target.value]));
     $('micModeBtn').addEventListener('click', () => run('ShowMicModes'));
     $('optNotify').addEventListener('change', (e) => run('SetNotifySounds', [e.target.checked]));
     $('notifyPack').addEventListener('change', (e) => run('SetNotifyPack', [e.target.value]));
@@ -1862,7 +1911,7 @@
       const row = scr && scr.closest('.row');
       if (row) watchScreen(Number(row.dataset.id));
     });
-    bindClientDrag(tree);
+    bindTreeDrag(tree);
 
     // volume por pessoa no painel de informações
     const sendClientVol = debounce((id, v) => run('SetClientVolume', [id, v]), 60);
@@ -2181,6 +2230,7 @@
       b.className = 'menu-item' + (it.checked ? ' checked' : '');
       b.innerHTML = '<span class="mi-check"></span><span class="mi-label">' + esc(it.label) + '</span>' + (it.items ? '<span class="mi-arrow">›</span>' : '');
       b.disabled = !!it.disabled;
+      if (it.tip) b.title = it.tip;
       if (!it.items) {
         b.addEventListener('click', () => { closePopover(); it.action(); });
         b.addEventListener('mouseenter', () => closeSubmenus(container, null));
@@ -2357,13 +2407,17 @@
       }
     }
     items.push({ sep: true });
-    const groups = state.groups || {};
+    const groups = state.groups || {}, admin = window.FuritoAdmin;
     const mine = new Set(cl.serverGroupIds || []);
     items.push({
       label: 'Grupos do servidor',
-      items: (groups.server || []).filter((g) => g.type === 1).map((g) => ({
+      items: (groups.server || []).filter((g) => g.type === 1).map((g) => lacking(admin.whyMember(g, !mine.has(g.id)), {
         label: g.name, checked: mine.has(g.id),
-        action: () => run(mine.has(g.id) ? 'RemoveServerGroup' : 'AddServerGroup', [cl.id, g.id]),
+        action: async () => {
+          // sair de um grupo pode tirar de nós o que permite voltar a ele
+          if (isSelf && mine.has(g.id) && !(await admin.confirmLeaveGroup(g.name))) return;
+          run(mine.has(g.id) ? 'RemoveServerGroup' : 'AddServerGroup', [cl.id, g.id]);
+        },
       })),
     });
     items.push({
@@ -2373,8 +2427,20 @@
         action: () => { if (cl.channelGroupId !== g.id) run('SetChannelGroup', [cl.id, g.id]); },
       })),
     });
+    if (cl.type === 0 && cl.databaseId > 0) {
+      const person = { databaseId: cl.databaseId, nickname: cl.nickname };
+      items.push({ sep: true });
+      items.push(lacking(admin.lack('b_virtualserver_client_permission_list'), { label: 'Permissões…', action: () => openAdmin('people', { databaseId: cl.databaseId, pane: 'perms' }) }));
+      items.push({ label: 'Ícone…', action: () => admin.chooseIcon('client', cl.databaseId, cl.iconId || 0) });
+      items.push(lacking(admin.lack('b_client_modify_dbproperties'), { label: 'Anotação…', action: () => openAdmin('people', { databaseId: cl.databaseId, pane: 'data', focus: 'note' }) }));
+      if (!isSelf) items.push(lacking(admin.lack('i_client_complain_power'), { label: 'Reclamar…', action: () => admin.complain(person) }));
+    }
     return items;
   }
+
+  // lacking esmaece um item de menu que não podemos usar, dizendo o que falta
+  const lacking = (why, item) => (why ? Object.assign(item, { disabled: true, tip: why[0].toUpperCase() + why.slice(1) }) : item);
+  const openAdmin = (section, opts) => window.FuritoAdmin.open(section, opts);
 
   // ------------------------------------------------------------------ canais
   function channelMenu(ch) {
@@ -2393,13 +2459,16 @@
       : { label: 'Criar subcanal…', action: () => channelEditor(null, ch.id) });
     items.push({ label: 'Editar canal…', action: () => channelEditor(ch, ch.parentId) });
     items.push({ label: 'Apagar canal…', action: () => deleteChannel(ch) });
+    items.push({ sep: true });
+    items.push(lacking(window.FuritoAdmin.lack('b_virtualserver_channel_permission_list'), { label: 'Permissões do canal…', action: () => openAdmin('channels', { channel: ch.id }) }));
+    items.push({ label: 'Ícone…', action: () => window.FuritoAdmin.chooseIcon('channel', ch.id, ch.iconId || 0) });
     return items;
   }
 
   function serverMenu() {
     return [
       { label: 'Criar canal…', action: () => channelEditor(null, 0) },
-      { label: 'Grupos e permissões…', action: openPermissions },
+      { label: 'Administrar servidor…', action: () => openAdmin() },
     ];
   }
 
@@ -2422,6 +2491,9 @@
     // A descrição vem do servidor sob demanda. Só é reenviada se foi mexida
     // aqui: salvar antes de ela chegar não pode apagá-la.
     let descTouched = false;
+    const family0 = editing && ch.maxFamilyClients != null ? ch.maxFamilyClients : -2;
+    const banner0 = editing ? ch.bannerUrl || '' : '', bannerMode0 = editing ? Number(ch.bannerMode) || 0 : 0;
+    const familyValue = (d) => { const v = d.q('.f-fam').value; return v === 'n' ? clamp(parseInt(d.q('.f-famn').value, 10) || 0, 0, 9999) : Number(v); };
     const body =
       '<div class="dlg-form">' +
       (parent && !editing ? `<span class="lbl">Dentro de:</span><span>${esc(channelLabel(parent))}</span>` : '') +
@@ -2433,9 +2505,11 @@
         '<input type="password" class="f-pw" maxlength="60" placeholder="(sem senha)" autocomplete="new-password"></div>' +
       '<label>Tipo:</label><select class="f-kind"><option value="temporary">Temporário (some ao esvaziar)</option><option value="semi">Semipermanente (até o servidor reiniciar)</option><option value="permanent">Permanente</option></select>' +
       '<label>Máx. clientes:</label><div class="f-row"><input type="number" class="f-max" min="0" max="9999"><label class="check"><input type="checkbox" class="f-unl"> Ilimitado</label></div>' +
+      '<label>Máx. com os subcanais:</label><div class="f-row"><select class="f-fam"><option value="-2">O do canal pai</option><option value="-1">Ilimitado</option><option value="n">Até…</option></select><input type="number" class="f-famn" min="0" max="9999"></div>' +
       '<label>Codec:</label><select class="f-codec"><option value="4">Voz (Opus Voice)</option><option value="5">Música (Opus Music)</option></select>' +
       '<label>Qualidade:</label><div class="f-row"><input type="range" class="f-q" min="0" max="10" step="1"><b class="f-qv"></b></div>' +
       '<label>Poder de fala necessário:</label><input type="number" class="f-tp" min="0" max="999999">' +
+      '<label>Banner:</label><div class="f-row"><input type="text" class="f-ban" maxlength="2000" spellcheck="false" placeholder="https://…" title="Endereço de uma imagem na internet"><select class="f-banm"><option value="0">Tamanho original</option><option value="1">Esticar</option><option value="2">Sem deformar</option></select></div>' +
       '<span class="lbl"></span><label class="check"><input type="checkbox" class="f-def"> Canal padrão do servidor</label>' +
       '</div>';
     openDialog({
@@ -2462,6 +2536,11 @@
             neededTalkPower: clamp(parseInt(d.q('.f-tp').value, 10) || 0, 0, 999999),
             isDefault: d.q('.f-def').checked,
           };
+          // o resto só vai se foi mexido: o servidor confere uma permissão por item
+          const fam = familyValue(d);
+          if (fam !== family0) spec.maxFamilyClients = fam;
+          if (d.q('.f-ban').value.trim() !== banner0) spec.bannerUrl = d.q('.f-ban').value.trim();
+          if (Number(d.q('.f-banm').value) !== bannerMode0) spec.bannerMode = Number(d.q('.f-banm').value);
           d.setError('');
           d.setBusy(true);
           try {
@@ -2486,6 +2565,13 @@
         d.q('.f-qv').textContent = d.q('.f-q').value;
         d.q('.f-tp').value = String(editing ? (ch.neededTalkPower || 0) : 0);
         d.q('.f-def').checked = editing && !!ch.isDefault;
+        d.q('.f-ban').value = banner0;
+        d.q('.f-banm').value = String(bannerMode0);
+        d.q('.f-fam').value = family0 >= 0 ? 'n' : String(family0);
+        d.q('.f-famn').value = family0 >= 0 ? String(family0) : '';
+        const fam = () => { d.q('.f-famn').hidden = d.q('.f-fam').value !== 'n'; };
+        d.q('.f-fam').addEventListener('change', () => { fam(); if (!d.q('.f-famn').hidden) { if (!d.q('.f-famn').value) d.q('.f-famn').value = '10'; d.q('.f-famn').focus(); } });
+        fam();
         d.q('.f-q').addEventListener('input', () => { d.q('.f-qv').textContent = d.q('.f-q').value; });
         d.q('.f-unl').addEventListener('change', () => { d.q('.f-max').disabled = d.q('.f-unl').checked; if (!d.q('.f-unl').checked && !d.q('.f-max').value) d.q('.f-max').value = '10'; });
         if (editing) {
@@ -2505,98 +2591,6 @@
         }
       },
     });
-  }
-
-  // ------------------------------------------------------------------ grupos e permissões
-  function openPermissions() {
-    let cur = null; // { kind, id }
-    const dlg = openDialog({
-      title: 'Grupos e permissões',
-      cls: 'wide',
-      body: '<div class="two-pane">' +
-        '<div class="list-box perm-groups"></div>' +
-        '<div><div class="perm-head">Selecione um grupo</div>' +
-        '<div class="grid-box"><table class="grid"><thead><tr><th>Permissão</th><th class="num">Valor</th><th class="c">Negado</th><th class="c">Pular</th><th></th></tr></thead><tbody class="perm-rows"></tbody></table></div>' +
-        '<div class="perm-add"><input type="text" class="f-pname" placeholder="nome da permissão (ex.: i_channel_join_power)" spellcheck="false" data-no-enter="1"><input type="number" class="f-pval" value="1" data-no-enter="1"><button type="button" class="btn f-padd">Adicionar</button></div>' +
-        '</div></div>',
-      onOpen: (d) => {
-        const groups = state.groups || {};
-        // type 0 são os grupos-modelo da instância (cópias de "Guest", "Normal"…
-        // usadas para criar servidores): não pertencem a este servidor e ele
-        // nega o acesso a eles. Ficam de fora, como no cliente oficial.
-        const usable = (list) => (list || []).filter((g) => g.type !== 0);
-        const section = (title, kind, list) => `<div class="list-head">${title}</div>` + (usable(list).length
-          ? usable(list).map((g) => `<div class="list-item" data-kind="${kind}" data-id="${Number(g.id)}">${iconHtml({ id: g.iconId, title: g.name })}<span class="t">${esc(g.name)}</span></div>`).join('')
-          : '<div class="list-empty">nenhum</div>');
-        const renderGroups = () => {
-          if (d.closed) return;
-          const html = section('Grupos do servidor', 'server', groups.server) + section('Grupos de canal', 'channel', groups.channel);
-          const box = d.q('.perm-groups');
-          if (box.dataset.html !== html) { box.dataset.html = html; box.innerHTML = html; }
-          if (cur) { const it = box.querySelector(`.list-item[data-kind="${cur.kind}"][data-id="${cur.id}"]`); if (it) it.classList.add('selected'); }
-        };
-        renderGroups();
-        setTimeout(renderGroups, 500);
-        setTimeout(renderGroups, 2000);
-
-        const rows = d.q('.perm-rows');
-        const load = async () => {
-          if (!cur) return;
-          d.setError('');
-          try {
-            const perms = (await call('GetGroupPermissions', cur.kind, cur.id)) || [];
-            if (d.closed) return;
-            rows.innerHTML = perms.length ? perms.map((p) =>
-              `<tr data-name="${esc(p.name)}"><td class="name" title="${esc(p.name)}">${esc(p.name)}</td>` +
-              `<td class="num"><input type="number" class="pv" value="${Number(p.value) || 0}" data-no-enter="1"></td>` +
-              `<td class="c"><input type="checkbox" class="pn"${p.negated ? ' checked' : ''}></td>` +
-              `<td class="c"><input type="checkbox" class="ps"${p.skip ? ' checked' : ''}></td>` +
-              '<td class="c"><button type="button" class="rm" title="Remover">×</button></td></tr>').join('')
-              : '<tr><td colspan="5" class="list-empty">Este grupo não tem permissões próprias.</td></tr>';
-          } catch (e) {
-            rows.innerHTML = '';
-            d.setError(errText(e));
-          }
-        };
-        const apply = async (name, value, negated, skip) => {
-          try { await call('SetGroupPermission', cur.kind, cur.id, name, value, negated, skip); } catch (e) { d.setError(errText(e)); return; }
-          load();
-        };
-        d.q('.perm-groups').addEventListener('click', (e) => {
-          const it = e.target.closest('.list-item');
-          if (!it) return;
-          d.qa('.perm-groups .list-item.selected').forEach((x) => x.classList.remove('selected'));
-          it.classList.add('selected');
-          cur = { kind: it.dataset.kind, id: Number(it.dataset.id) };
-          d.q('.perm-head').textContent = (cur.kind === 'server' ? 'Grupo do servidor: ' : 'Grupo de canal: ') + it.querySelector('.t').textContent;
-          load();
-        });
-        rows.addEventListener('change', (e) => {
-          const tr = e.target.closest('tr[data-name]');
-          if (!tr || !cur) return;
-          apply(tr.dataset.name, parseInt(tr.querySelector('.pv').value, 10) || 0, tr.querySelector('.pn').checked, tr.querySelector('.ps').checked);
-        });
-        rows.addEventListener('click', async (e) => {
-          const rm = e.target.closest('.rm');
-          const tr = rm && rm.closest('tr[data-name]');
-          if (!tr || !cur) return;
-          try { await call('RemoveGroupPermission', cur.kind, cur.id, tr.dataset.name); } catch (err) { d.setError(errText(err)); return; }
-          load();
-        });
-        const add = () => {
-          const name = d.q('.f-pname').value.trim();
-          if (!cur) { d.setError('Selecione um grupo primeiro.'); return; }
-          if (!name) { d.setError('Informe o nome da permissão.'); d.q('.f-pname').focus(); return; }
-          d.q('.f-pname').value = '';
-          apply(name, parseInt(d.q('.f-pval').value, 10) || 0, false, false);
-        };
-        d.q('.f-padd').addEventListener('click', add);
-        d.q('.f-pname').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
-        const first = d.q('.perm-groups .list-item');
-        if (first) first.click();
-      },
-    });
-    return dlg;
   }
 
   // ------------------------------------------------------------------ arquivos do canal
@@ -3138,7 +3132,6 @@
     const au = state.audio;
     fillDeviceSelect($('setIn'), au.inputDevices, au.inputChoice || '');
     fillDeviceSelect($('setOut'), au.outputDevices, au.outputChoice || '');
-    $('setDevNote').hidden = !au.echoCancellation;
     const mode = au.vadMode === 'level' || au.vadMode === 'ptt' ? au.vadMode : 'auto';
     document.querySelectorAll('input[name="vadModeS"]').forEach((r) => { r.checked = r.value === mode; });
 
@@ -3156,6 +3149,9 @@
 
     $('setReconnect').checked = !!state.autoReconnect;
     $('setPokePopup').checked = state.pokePopup !== false;
+    $('setTraySec').hidden = !state.tray;
+    $('setCloseToTray').checked = state.closeToTray;
+    $('setTrayLabel').textContent = 'Continuar aberto ' + (state.platform === 'darwin' ? 'na barra de menus, no alto da tela' : 'na bandeja do sistema, ao lado do relógio');
     $('setImages').value = (state.images || {}).mode || 'ask';
     const nick = $('setNick');
     if (force || document.activeElement !== nick) nick.value = state.self.nickname || '';
@@ -3209,6 +3205,7 @@
     $('setReconnect').addEventListener('change', (e) => run('SetAutoReconnect', [e.target.checked]));
     $('setImages').addEventListener('change', (e) => run('SetRemoteImages', [e.target.value]));
     $('setPokePopup').addEventListener('change', (e) => run('SetPokePopup', [e.target.checked]));
+    $('setCloseToTray').addEventListener('change', (e) => run('SetCloseToTray', [e.target.checked]));
     const applyNick = () => {
       const name = $('setNick').value.trim();
       if (name.length < 3) { setSettingsNote('O apelido precisa ter pelo menos 3 caracteres.', ''); return; }
@@ -3337,29 +3334,69 @@
     });
   }
 
-  // ------------------------------------------------------------------ arrastar cliente para um canal
-  let dropTargetId = 0; // canal sob o cursor enquanto um cliente é arrastado
+  // ------------------------------------------------------------------ arrastar pessoas e canais na árvore
+  // Uma pessoa vai para dentro de um canal. Um canal vai para antes ou depois
+  // de outro (bordas da linha) ou para dentro dele (meio).
+  let dropTarget = null; // { id, where: 'in' | 'before' | 'after' } enquanto algo é arrastado
+  const DROP_CLASS = { in: 'drop-target', before: 'drop-before', after: 'drop-after' };
   function applyDropTarget() {
     const tree = $('tree');
-    tree.querySelectorAll('.row.drop-target').forEach((r) => { if (Number(r.dataset.id) !== dropTargetId) r.classList.remove('drop-target'); });
-    if (!dropTargetId) return;
-    const row = tree.querySelector(`.row.channel[data-id="${dropTargetId}"]`);
-    if (row) row.classList.add('drop-target');
+    tree.querySelectorAll('.drop-target, .drop-before, .drop-after').forEach((r) => r.classList.remove('drop-target', 'drop-before', 'drop-after'));
+    if (!dropTarget) return;
+    const row = tree.querySelector(`.row.channel[data-id="${dropTarget.id}"]`);
+    if (row) row.classList.add(DROP_CLASS[dropTarget.where]);
   }
 
-  function bindClientDrag(tree) {
-    let drag = null; // { id, name, x, y, active, ghost }
+  // isInside diz se um canal é outro ou está dentro dele
+  function isInside(id, ancestor) {
+    for (let ch = findChannel(id), n = 0; ch && n < 100; ch = findChannel(ch.parentId), n++) if (ch.id === ancestor) return true;
+    return false;
+  }
+
+  // channelDrop traduz o lugar em que um canal foi solto para o que o servidor
+  // entende: o canal pai e o irmão que fica logo acima (0 = primeiro).
+  function channelDrop(id, target) {
+    const to = findChannel(target.id);
+    if (!to || isInside(to.id, id)) return null;
+    const siblings = (parentId) => state.channels.filter((c) => c.parentId === parentId && c.id !== id);
+    if (target.where === 'in') {
+      const kids = siblings(to.id);
+      return { parentId: to.id, afterId: kids.length ? kids[kids.length - 1].id : 0 };
+    }
+    const list = siblings(to.parentId), i = list.findIndex((c) => c.id === to.id);
+    return { parentId: to.parentId, afterId: target.where === 'after' ? to.id : i > 0 ? list[i - 1].id : 0 };
+  }
+
+  async function moveChannel(id, target) {
+    const ch = findChannel(id), to = findChannel(target.id), drop = channelDrop(id, target);
+    if (!ch || !to || !drop) return;
+    const siblings = state.channels.filter((c) => c.parentId === ch.parentId), i = siblings.indexOf(ch);
+    if (drop.parentId === ch.parentId && drop.afterId === (i > 0 ? siblings[i - 1].id : 0)) return; // já está aí
+    const lack = window.FuritoAdmin.lack(drop.parentId === ch.parentId ? 'b_channel_modify_sortorder' : 'b_channel_modify_parent');
+    if (lack) { localLine('error', 'Não dá para mover o canal: ' + lack + '.'); return; }
+    const parent = findChannel(drop.parentId);
+    const where = target.where === 'in' ? 'para dentro de "' + channelLabel(to) + '"'
+      : 'para ' + (target.where === 'before' ? 'antes' : 'depois') + ' de "' + channelLabel(to) + '"' + (drop.parentId !== ch.parentId ? (parent ? ', dentro de "' + channelLabel(parent) + '"' : ', fora de outros canais') : '');
+    const tab = curTab;
+    if (await askConfirm({ title: 'Mover canal', text: 'Mover o canal "' + channelLabel(ch) + '" ' + where + '? A mudança vale para todos.', okLabel: 'Mover' })) {
+      callOn(tab, 'MoveChannel', id, drop.parentId, drop.afterId).catch((e) => localLine('error', errText(e)));
+    }
+  }
+
+  function bindTreeDrag(tree) {
+    let drag = null; // { type, id, name, x, y, active, ghost }
     tree.addEventListener('mousedown', (e) => {
       if (e.button !== 0 || state.status !== 'connected') return;
-      const row = e.target.closest('.row.client');
-      if (!row) return;
-      const cl = findClient(Number(row.dataset.id));
-      if (cl) drag = { id: cl.id, name: cl.nickname, x: e.clientX, y: e.clientY, active: false, ghost: null };
+      const row = e.target.closest('.row.client, .row.channel');
+      if (!row || e.target.closest('.chev')) return;
+      const type = row.dataset.type, it = type === 'client' ? findClient(Number(row.dataset.id)) : findChannel(Number(row.dataset.id));
+      if (it) drag = { type, id: it.id, name: type === 'client' ? it.nickname : channelLabel(it), x: e.clientX, y: e.clientY, active: false, ghost: null };
     });
     document.addEventListener('mousemove', (e) => {
       if (!drag) return;
       if (!drag.active) {
-        if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < 6) return;
+        // um canal exige um arrasto mais decidido: a linha dele é clicada o tempo todo
+        if (Math.abs(e.clientX - drag.x) + Math.abs(e.clientY - drag.y) < (drag.type === 'client' ? 6 : 10)) return;
         drag.active = true;
         drag.ghost = document.createElement('div');
         drag.ghost.className = 'drag-ghost';
@@ -3370,20 +3407,26 @@
       drag.ghost.style.left = (e.clientX + 12) + 'px';
       drag.ghost.style.top = (e.clientY + 10) + 'px';
       const el = document.elementFromPoint(e.clientX, e.clientY);
-      const row = el && el.closest ? el.closest('#tree .row.channel:not(.spacer)') : null;
-      dropTargetId = row ? Number(row.dataset.id) : 0;
+      const row = el && el.closest ? el.closest(drag.type === 'client' ? '#tree .row.channel:not(.spacer)' : '#tree .row.channel') : null;
+      dropTarget = null;
+      if (row) {
+        const id = Number(row.dataset.id), r = row.getBoundingClientRect(), at = (e.clientY - r.top) / r.height;
+        const where = drag.type === 'client' ? 'in' : row.classList.contains('spacer') ? (at < 0.5 ? 'before' : 'after') : at < 0.3 ? 'before' : at > 0.7 ? 'after' : 'in';
+        if (drag.type === 'client' || channelDrop(drag.id, { id, where })) dropTarget = { id, where };
+      }
       applyDropTarget();
     });
     const finish = (commit) => {
       if (!drag) return;
       const d = drag;
-      const target = dropTargetId;
+      const target = dropTarget;
       drag = null;
-      dropTargetId = 0;
+      dropTarget = null;
       applyDropTarget();
       document.body.classList.remove('dragging-client');
       if (d.ghost) d.ghost.remove();
-      if (commit && d.active && target) moveClient(d.id, target);
+      if (!commit || !d.active || !target) return;
+      if (d.type === 'client') moveClient(d.id, target.id); else moveChannel(d.id, target);
     };
     document.addEventListener('mouseup', () => finish(true));
     window.addEventListener('blur', () => { if (!demoPinned) finish(false); });
@@ -3399,6 +3442,18 @@
       const html = icon('whisper') + '<span>Sussurrando para ' + esc(w.name || (w.kind === 'channel' ? 'canal ' + w.id : 'cliente ' + w.id)) + ' ✕</span>';
       if (el.dataset.html !== html) { el.dataset.html = html; el.innerHTML = html; }
     }
+  }
+
+  // O aviso que o dono do servidor deixou para quem entra. A janela continua
+  // aberta quando o servidor pede para sairmos depois de lê-lo.
+  function onHostMessage(m) {
+    m = m || {};
+    openDialog({
+      title: 'Aviso de ' + String(m.server || 'servidor').replace(BIDI_RE, ''),
+      cls: 'small',
+      body: `<div class="dlg-text sel host-msg">${bbcode(String(m.text || ''), { images: 'link', max: 32 * 1024 })}</div>` +
+        (m.quit ? '<div class="muted-text small">Este servidor não está aceitando ninguém: você saiu dele depois deste aviso.</div>' : ''),
+    });
   }
 
   // Cutucadas abrem uma janela só: as que chegam com ela aberta entram na
@@ -3664,7 +3719,7 @@
 
   // ------------------------------------------------------------------ demonstração (somente modo mock)
   let demoPinned = false; // mantém popovers abertos para capturas de tela no modo demonstração
-  function runDemo(name) {
+  async function runDemo(name) {
     demoPinned = true;
     document.documentElement.classList.add('no-anim');
     const row = (type, id) => $('tree').querySelector(`.row[data-type="${type}"][data-id="${id}"]`);
@@ -3704,7 +3759,12 @@
       case 'servermenu': { const r = row('server', 0); if (r) { const b = r.getBoundingClientRect(); showContextMenu(b.left + 60, b.bottom, serverMenu()); } break; }
       case 'chanedit': select('channel', 3, true); channelEditor(findChannel(3), 0); break;
       case 'chancreate': channelEditor(null, 3); break;
-      case 'perms': openPermissions(); break;
+      case 'admin': { // ?demo=admin&sec=people&pane=perms&id=3
+        const p = new URLSearchParams(location.search), id = Number(p.get('id')) || 0;
+        if (p.get('lack')) await call('_mockLack', p.get('lack') === 'all' ? 'all' : p.get('lack').split(','));
+        openAdmin(p.get('sec') || 'server', { pane: p.get('pane') || undefined, databaseId: id, channel: id, group: id });
+        break;
+      }
       case 'files': openFiles(findChannel(3)); break;
       case 'ban': banDialog(findClient(5)); break;
       case 'kick': kickClient(findClient(5), true); break;
@@ -3758,12 +3818,287 @@
     }
   }
 
+  // a janela "Administrar servidor" e o que ela muda na tela principal
+  async function selfTestAdmin(chk, wait, fire, row) {
+    const FA = window.FuritoAdmin;
+    const topDlg = () => openModals[openModals.length - 1];
+    const main = () => FA.current().main;
+    const $m = (sel) => main().querySelector(sel);
+    const all = (sel) => Array.from(main().querySelectorAll(sel));
+    const click = async (el, ms) => { el.click(); await wait(ms || 40); };
+    const set = async (el, v, ms) => { if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true })); await wait(ms || 40); };
+    const section = async (id) => click(FA.current().nav.querySelector(`[data-sec="${id}"]`), 60);
+    const errorText = () => FA.current().dlg.q('.dlg-error').textContent;
+    const item = (name) => all('.adm-side .list-item').find((x) => x.querySelector('.t').textContent === name);
+    const confirmTop = async (ms) => { const d = topDlg(), b = d.querySelector('.btn.danger, .btn.primary'); await click(b, ms || 60); };
+    const pickTile = async (id) => { await wait(40); await click(topDlg().querySelector(`[data-icon-id="${id}"]`), 60); };
+
+    // ---- configurações do servidor
+    openAdmin(); await wait(80);
+    chk('admOpen', FA.current() && FA.current().nav.childElementCount === 10 && $m('[data-key="name"]').value === state.server.name && $m('.save').disabled, $m('.adm-pane') && $m('.adm-pane').textContent.slice(0, 80));
+    await set($m('[data-key="maxclients"]'), '48');
+    await set($m('[data-key="hostbutton_tooltip"]'), 'Nosso site');
+    await set($m('[data-key="hostbutton_url"]'), 'https://www.exemplo.com/');
+    chk('admDirty', $m('.adm-save .n').textContent.startsWith('3 ') && !$m('.save').disabled, $m('.adm-save .n').textContent);
+    // sair com mudanças por salvar pergunta antes
+    await section('icons');
+    const asked = topDlg() !== FA.current().dlg.el;
+    if (asked) { topDlg()._dismiss(); await wait(30); }
+    chk('admAskBeforeLosing', asked && FA.current().section === 'server' && $m('[data-key="maxclients"]').value === '48');
+    await click($m('.save'), 80);
+    chk('admSave', state.server.maxClients === 48 && state.server.buttonLink === 'https://www.exemplo.com/' && $m('.save').disabled && $m('[data-key="maxclients"]').value === '48', state.server.maxClients + ' ' + errorText());
+    await set($m('[data-key="maxclients"]'), '0');
+    await click($m('.save'), 60);
+    chk('admSaveRefused', errorText().includes('maxclients') && state.server.maxClients === 48 && $m('[data-key="maxclients"]').value === '0', errorText());
+    await click($m('.undo'), 80);
+    // a voz do servidor em modo "ninguém fica" pede confirmação
+    await set($m('[data-key="hostmessage_mode"]'), '3');
+    await click($m('.save'), 40);
+    const warned = topDlg() !== FA.current().dlg.el && /ninguém/i.test(topDlg().textContent);
+    if (warned) { topDlg()._dismiss(); await wait(30); }
+    await click($m('.undo'), 80);
+    chk('admHostModeWarns', warned && $m('[data-key="hostmessage_mode"]').value === '0');
+    await click($m('.set-icon')); await pickTile(222333);
+    chk('admServerIcon', state.server.iconId === 222333 && !!row('server', 0).querySelector('.gicon'));
+
+    // ---- grupos
+    await section('sgroups');
+    chk('admGroups', all('.adm-side .list-item').length === 4 && !item('Admin Server Query') && item('Guest').textContent.includes('padrão'), all('.adm-side .list-item').length);
+    await click($m('.new'));
+    let d = topDlg();
+    const src = d.querySelector('.f-src').value;
+    d.querySelector('.f-name').value = 'Moderador';
+    d.querySelector('.btn.primary').click(); await wait(300);
+    const mod = (state.groups.server.find((g) => g.name === 'Moderador') || {}).id;
+    chk('admGroupNew', src === String(state.server.defaultServerGroup) && mod > 0 && $m('.adm-title b').textContent === 'Moderador' && all('.perm-box tr.set').length > 0, src + ' ' + mod);
+    await click($m('.up'), 60);
+    chk('admGroupSort', state.groups.server.filter((g) => g.type === 1).map((g) => g.id).indexOf(mod) === 3, state.groups.server.map((g) => g.name).join());
+    // arrastar o grupo para o começo da lista
+    const from = item('Moderador').getBoundingClientRect(), to = item('Server Admin').getBoundingClientRect();
+    fire(item('Moderador'), 'mousedown', { clientX: from.left + 20, clientY: from.top + 8 });
+    fire(document, 'mousemove', { clientX: to.left + 20, clientY: to.top + 2 });
+    fire(document, 'mouseup', { clientX: to.left + 20, clientY: to.top + 2 }); await wait(60);
+    chk('admGroupDrag', state.groups.server[0].id === mod, state.groups.server.map((g) => g.name).join());
+    // permissões: número, sim/não, tirar, procurar
+    const tr = (name) => $m(`tr[data-p="${name}"]`);
+    const perms = () => call('GetPermissions', 'servergroup', mod, 0);
+    const val = async (name) => { const p = (await perms()).find((x) => x.name === name); return p ? p.value : null; };
+    await set(tr('i_client_ban_power').querySelector('.pv'), '40', 60);
+    await set(tr('b_client_ban_list').querySelector('.pv'), '1', 60);
+    await set(tr('b_client_ban_list').querySelector('.ps'), true, 60);
+    const ban = (await perms()).find((p) => p.name === 'b_client_ban_list');
+    chk('admPermSet', (await val('i_client_ban_power')) === 40 && ban && ban.value === 1 && ban.skip && !ban.negated && tr('i_client_ban_power').classList.contains('set'), JSON.stringify(ban));
+    await click(tr('i_client_ban_power').querySelector('.rm'), 60);
+    await set(tr('b_client_ban_list').querySelector('.pv'), '', 60);
+    chk('admPermUnset', (await val('i_client_ban_power')) === null && (await val('b_client_ban_list')) === null && !tr('b_client_ban_list').classList.contains('set'));
+    await set($m('.f-find'), 'poder EXPULSAR');
+    const shown = all('tr[data-p]').filter((x) => !x.hidden).map((x) => x.dataset.p);
+    chk('admPermFind', shown.length === 1 && shown[0] === 'i_client_kick_from_server_power' && all('tr.cat').filter((x) => !x.hidden).length === 1, shown.join());
+    await set($m('.f-find'), ''); await set($m('.f-set'), true);
+    const n = (await perms()).length;
+    chk('admPermOnlySet', n > 0 && all('tr[data-p]').filter((x) => !x.hidden).length === n, n);
+    // subir o poder exigido acima do nosso tira de nós o grupo: pergunta
+    await set($m('.f-set'), false);
+    await set(tr('i_group_needed_modify_power').querySelector('.pv'), '99', 60);
+    const risky = topDlg() !== FA.current().dlg.el;
+    if (risky) { topDlg()._dismiss(); await wait(40); }
+    chk('admPermRisk', risky && (await val('i_group_needed_modify_power')) === null && tr('i_group_needed_modify_power').querySelector('.pv').value === '');
+    // quem está nele: pôr alguém que não está conectado, e tirar
+    await click($m('[data-pane="members"]'), 60);
+    await click($m('.add'));
+    d = topDlg();
+    d.querySelector('.f-find').value = 'bruna'; d.querySelector('.f-find').dispatchEvent(new Event('input', { bubbles: true })); await wait(500);
+    d.querySelector('.adm-list .list-item').click();
+    d.querySelector('.btn.primary').click(); await wait(100);
+    const member = all('.adm-pane .list-item').map((x) => x.querySelector('.t').textContent);
+    chk('admMemberAdd', member.length === 1 && member[0] === 'Bruna', member.join());
+    await click($m('.del'), 60);
+    const count = /1 pessoa está nele/.test(topDlg().textContent);
+    await confirmTop(80);
+    chk('admGroupDelete', count && !state.groups.server.some((g) => g.id === mod) && $m('.adm-title b').textContent !== 'Moderador');
+    // o grupo novo pode repetir um nome: a recusa do servidor fica no diálogo
+    await click($m('.new')); d = topDlg();
+    d.querySelector('.f-name').value = 'VIP'; d.querySelector('.btn.primary').click(); await wait(40);
+    chk('admGroupRefused', topDlg() === d && d.querySelector('.dlg-error').textContent !== ''); d._dismiss();
+
+    // ---- canais: quem pode
+    await section('channels');
+    await click(item('Counter-Strike'), 150);
+    const join = () => all('.adm-access select')[0];
+    chk('admAccess', join().value === '10' && /Normal/.test(join().selectedOptions[0].textContent) && !/Guest/.test(join().selectedOptions[0].textContent) && join().options[0].textContent === 'Todos', join().selectedOptions[0].textContent);
+    await set(join(), '50', 60);
+    const needed = async () => ((await call('GetPermissions', 'channel', 3, 0)).find((p) => p.name === 'i_channel_needed_join_power') || {}).value;
+    const raised = await needed();
+    await set(join(), '0', 60);
+    chk('admAccessSet', raised === 50 && (await needed()) === undefined && join().selectedOptions[0].textContent === 'Todos', raised);
+    await click($m('.adm-head .ico')); await pickTile(998877);
+    chk('admChannelIcon', findChannel(3).iconId === 998877 && !!row('channel', 3).querySelector('.gicon'));
+
+    // ---- ícones
+    await section('icons');
+    const tiles = () => all('.icon-tile').length, t0 = tiles();
+    await click($m('.up'), 60);
+    const t1 = tiles();
+    all('.icon-tile').find((b) => b.dataset.iconId === '998877').click(); await wait(30);
+    const usedBy = $m('.icon-info').textContent.includes('canal Counter-Strike');
+    await click($m('.del'), 40);
+    const warnsUse = topDlg().textContent.includes('canal Counter-Strike');
+    await confirmTop(80);
+    chk('admIcons', t1 === t0 + 1 && usedBy && warnsUse && tiles() === t0, [t0, t1, tiles(), usedBy, warnsUse].join());
+
+    // ---- pessoas
+    await section('people'); await wait(40);
+    chk('admPeople', all('.adm-side .list-item').length === 50 && /^1–50 de \d+$/.test($m('.adm-side .n').textContent), $m('.adm-side .n').textContent);
+    await click($m('.next'), 60);
+    chk('admPeoplePage', all('.adm-side .list-item').length > 0 && all('.adm-side .list-item').length < 50 && $m('.next').disabled);
+    await set($m('.adm-side .f-find'), 'bruna', 500);
+    await click(item('Bruna'), 80);
+    const ip = $m('.ip'), hidden = !main().textContent.includes('198.51.100.');
+    await click(ip);
+    const box = (id) => $m(`[data-g="${id}"]`);
+    const vip0 = box(9).checked;
+    box(9).checked = true; box(9).dispatchEvent(new Event('change', { bubbles: true })); await wait(60);
+    const bruna = (await call('FindPeople', 'Bruna')).people.find((p) => p.nickname === 'Bruna');
+    chk('admPerson', hidden && main().textContent.includes('198.51.100.') && !vip0 && bruna.serverGroups.includes(9) && box(8).disabled, bruna.serverGroups.join());
+    await set($m('.f-note'), 'nota de teste'); await click($m('.save-note'), 60);
+    chk('admNote', (await call('GetPerson', bruna.databaseId)).description === 'nota de teste');
+    await click($m('[data-pane="why"]'), 100);
+    chk('admWhy', all('.why-sum > div').length === 7 && all('.src .wins').length === all('.why-list tbody tr').length && all('.src .wins').length > 0, all('.src .wins').length);
+
+    // ---- banimentos
+    await section('bans');
+    const rows = () => all('tbody tr').length, b0 = rows();
+    await click($m('.new')); d = topDlg();
+    d.querySelector('.f-by').value = 'has'; d.querySelector('.f-val').value = 'bot.novo'; d.querySelector('.btn.danger').click(); await wait(80);
+    const added = (await call('GetBans'))[0];
+    chk('admBan', rows() === b0 + 1 && added.name === '.*bot\\.novo.*' && main().textContent.includes('apelido que contém “bot.novo”'), added.name);
+    await click($m('[data-rm="0"]'), 60);
+    const after = rows();
+    await click($m('.clear')); d = topDlg();
+    d.querySelector('.f-text').value = 'nome errado'; d.querySelector('.btn.danger').click(); await wait(60);
+    const kept = rows() === after && errorText().includes('nada foi apagado');
+    await click($m('.clear')); d = topDlg();
+    d.querySelector('.f-text').value = state.server.name; d.querySelector('.btn.danger').click(); await wait(80);
+    chk('admBanClear', after === b0 && kept && rows() === 0, [b0, after, kept, rows()].join());
+
+    // ---- chaves e senhas: um segredo só aparece com um clique
+    await section('keys');
+    const key = (await call('GetPrivilegeKeys'))[0].key;
+    const masked = !main().innerHTML.includes(key);
+    await click($m('.show'));
+    const seen = main().textContent.includes(key);
+    await click($m('.show'));
+    chk('admKeyHidden', masked && seen && !main().innerHTML.includes(key));
+    await click($m('.new')); d = topDlg();
+    d.querySelector('.btn.primary').click(); await wait(40);
+    chk('admKeyNoDefault', topDlg() === d && d.textContent.includes('Escolha o grupo') && (await call('GetPrivilegeKeys')).length === 1);
+    d.querySelector('.f-group').value = '7'; d.querySelector('.btn.primary').click(); await wait(80);
+    d = topDlg();
+    const made = d.querySelector('.f-key') && d.querySelector('.f-key').value; d._dismiss();
+    chk('admKeyNew', made && (await call('GetPrivilegeKeys')).some((k) => k.key === made && k.groupId === 7) && all('tbody tr').length === 2);
+    await click($m('[data-pane="temp"]'), 60);
+    await click($m('.new')); d = topDlg();
+    d.querySelector('.f-pw').value = 'passe'; d.querySelector('.btn.primary').click(); await wait(80);
+    chk('admTemp', all('tbody tr').length === 2 && (await call('GetTempPasswords')).some((p) => p.password === 'passe'));
+
+    // ---- reclamações e registro
+    await section('complaints');
+    await click($m('.all'), 60);
+    chk('admComplaints', all('tbody tr').length === 1);
+    await section('log');
+    const l0 = all('.log-line').length;
+    await click($m('.more'), 60);
+    chk('admLog', l0 === 50 && all('.log-line').length === 100);
+
+    // ---- o que falta aparece esmaecido e com o nome
+    await call('_mockLack', ['b_virtualserver_modify_name', 'b_client_ban_list', 'b_virtualserver_servergroup_create', 'b_virtualserver_client_permission_list', 'b_virtualserver_client_dbsearch']); await wait(40);
+    await section('bans');
+    const bansText = main().textContent;
+    await section('server');
+    chk('admLackSection', FA.current().nav.querySelector('[data-sec="bans"]').classList.contains('lack') && bansText.includes('Ver os banimentos'), bansText);
+    chk('admLackField', $m('[data-key="name"]').disabled && !$m('[data-key="maxclients"]').disabled && FA.current().lackEl.textContent.includes('Mudar o nome do servidor') && $m('[data-key="name"]').title.includes('Mudar o nome'), FA.current().lackEl.textContent);
+    await section('sgroups');
+    chk('admLackButton', $m('.new').disabled && !$m('.del').disabled, $m('.new').title);
+    // (procurar é das que o servidor não diz se temos: só a recusa mostra)
+    await section('people');
+    const findBox = $m('.f-find'), find = async (text) => { findBox.value = text; findBox.dispatchEvent(new Event('input')); await wait(520); };
+    await find('a');
+    chk('admSearchRefused', all('.list-item').length > 0 && $m('.adm-side .n').textContent.includes('Procurar quem já passou'), $m('.adm-side .n').textContent);
+    FA.current().dlg.close();
+    const permsItem = () => { showMenu(clientMenu(findClient(4)), null, 10, 10); const it = Array.from($('ctxMenu').querySelectorAll('.menu-item')).find((x) => x.textContent.includes('Permissões…')); const v = [it.disabled, it.title]; closePopover(); return v; };
+    const no = permsItem();
+    await call('_mockLack', []); await wait(40);
+    const yes = permsItem();
+    chk('menuLack', no[0] && no[1].includes('Ver as permissões de pessoas') && !yes[0], no.concat(yes).join());
+
+    // ---- sair do próprio grupo pede confirmação
+    await call('AddServerGroup', state.self.clientId, 6); await wait(30);
+    openAdmin('people', { databaseId: findClient(state.self.clientId).databaseId, pane: 'data' }); await wait(120);
+    $m('[data-g="6"]').click(); await wait(40);
+    const guard = topDlg() !== FA.current().dlg.el;
+    if (guard) { topDlg()._dismiss(); await wait(40); }
+    chk('admLeaveOwnGroup', guard && $m('[data-g="6"]').checked && findClient(state.self.clientId).serverGroupIds.includes(6));
+    FA.current().dlg.close();
+    await call('RemoveServerGroup', state.self.clientId, 6); await wait(20);
+
+    // ---- arrastar um canal na árvore
+    const drag = async (a, b, at) => {
+      const ra = row('channel', a).getBoundingClientRect(), rb = row('channel', b).getBoundingClientRect(), y = rb.top + rb.height * at;
+      const real = document.elementFromPoint;
+      document.elementFromPoint = () => row('channel', b); // a linha pode estar fora da área visível
+      fire(row('channel', a), 'mousedown', { clientX: ra.left + 60, clientY: ra.top + 8 });
+      fire(document, 'mousemove', { clientX: rb.left + 90, clientY: y }); await wait(20);
+      const cls = row('channel', b).className;
+      fire(document, 'mouseup', { clientX: rb.left + 90, clientY: y }); await wait(40);
+      document.elementFromPoint = real;
+      return cls;
+    };
+    const order = () => state.channels.map((c) => c.id + (c.parentId ? '<' + c.parentId : '')).join(' ');
+    const o0 = order();
+    const into = await drag(6, 3, 0.5);
+    const q = topDlg();
+    const text = q ? q.textContent : '';
+    if (q) await confirmTop(60);
+    chk('chDragInto', into.includes('drop-target') && text.includes('para dentro de "Counter-Strike"') && findChannel(6).parentId === 3, order());
+    const bef = await drag(6, 3, 0.1);
+    if (topDlg()) await confirmTop(60);
+    const ids = state.channels.filter((c) => !c.parentId).map((c) => c.id);
+    chk('chDragBefore', bef.includes('drop-before') && findChannel(6).parentId === 0 && ids.indexOf(6) === ids.indexOf(3) - 1, order());
+    const loop = await drag(3, 4, 0.5);
+    chk('chDragLoop', !/drop-/.test(loop) && openModals.length === 0, loop);
+    await call('MoveChannel', 6, 0, 3); await wait(20);
+    chk('chDragBack', order() === o0, order());
+
+    // ---- editor de canal: só manda o que mudou
+    channelEditor(findChannel(3), 0); await wait(260);
+    d = topDlg();
+    d.querySelector('.f-ban').value = 'https://www.exemplo.com/banner.png';
+    d.querySelector('.f-fam').value = 'n'; d.querySelector('.f-fam').dispatchEvent(new Event('change')); d.querySelector('.f-famn').value = '12';
+    d.querySelector('.btn.primary').click(); await wait(60);
+    select('channel', 3, true);
+    chk('chBanner', findChannel(3).bannerUrl === 'https://www.exemplo.com/banner.png' && findChannel(3).maxFamilyClients === 12 && !$('info').querySelector('img.srv-banner') && !!$('info').querySelector('.img-ph') && $('info').textContent.includes('12'), $('info').innerHTML.slice(0, 200));
+    select('server', 0, true);
+    chk('srvButton', $('info').querySelector('.srv-btn a[data-url="https://www.exemplo.com/"]') && $('info').textContent.includes('Nosso site'));
+
+    // ---- aviso do servidor: janela com o texto, sem carregar imagens
+    await call('_mockHostMessage', '[b]Manutenção[/b] hoje [img]https://evil.example/x.png[/img]', true); await wait(20);
+    d = topDlg();
+    chk('hostMessage', d && d.querySelector('.host-msg b').textContent === 'Manutenção' && !d.querySelector('.host-msg img, .host-msg .img-ph') && d.textContent.includes('você saiu dele'));
+    if (d) d._dismiss();
+    chk('admClean', openModals.length === 0 && !FA.current());
+  }
+
   // teste automático da UI contra o backend simulado (?mock&demo=selftest); resultado aparece no aviso do topo
   async function selfTest(row) {
     const out = [];
     const wait = (ms) => new Promise((r) => setTimeout(r, ms));
     const fire = (el, type, extra) => el.dispatchEvent(new MouseEvent(type, Object.assign({ bubbles: true, cancelable: true, button: 0, clientX: 80, clientY: 200 }, extra || {})));
+    const chk = (name, cond, detail) => out.push(name + '=' + (cond ? 'ok' : 'FAIL' + (detail !== undefined ? '(' + detail + ')' : '')));
+    // &part=admin roda só a administração do servidor; &part=base, o resto: as
+    // duas partes podem rodar ao mesmo tempo
+    const part = new URLSearchParams(location.search).get('part');
     try {
+      if (part === 'admin') { await selfTestAdmin(chk, wait, fire, row); showBanner('SELFTEST ' + out.join(' | ')); return; }
       fire(row('channel', 6), 'mousedown');
       out.push('sel=' + selection.type + ':' + selection.id);
       const before = row('channel', 6);
@@ -3799,7 +4134,6 @@
       out.push('collapsed=' + (row('channel', 4) === null));
 
       // ---- recursos do dia a dia e de administração
-      const chk = (name, cond, detail) => out.push(name + '=' + (cond ? 'ok' : 'FAIL' + (detail !== undefined ? '(' + detail + ')' : '')));
       const topDlg = () => openModals[openModals.length - 1];
 
       // ---- segurança: textos escritos por outras pessoas
@@ -3917,7 +4251,7 @@
       chk('chMenu', $('ctxMenu').textContent.includes('Arquivos do canal') && $('ctxMenu').textContent.includes('Editar canal'));
       closePopover();
       fire(row('server', 0), 'contextmenu', { button: 2 });
-      chk('srvMenu', $('ctxMenu').textContent.includes('Grupos e permissões'));
+      chk('srvMenu', $('ctxMenu').textContent.includes('Administrar servidor'));
       closePopover();
 
       // ausente com mensagem (Enter confirma)
@@ -3952,6 +4286,18 @@
         if (openModals.length) topDlg()._dismiss();
         chk('pokeOption', wasOn && quiet && logged && popup, JSON.stringify({ wasOn, quiet, logged, popup }));
       }
+      // fechar a janela: a opção acompanha o estado, e o texto diz onde fica o ícone neste sistema
+      {
+        $('tbSettings').click(); const pane = settingsPane; showSettingsPane('connection'); await wait(20);
+        const box = $('setCloseToTray');
+        const shown = !$('setTraySec').hidden && box.offsetParent !== null && box.checked;
+        const text = $('setTrayLabel').textContent;
+        box.click(); await wait(20);
+        const off = state.closeToTray === false && !box.checked;
+        box.click(); await wait(20);
+        chk('closeToTray', shown && off && state.closeToTray && box.checked && text.includes(state.platform === 'darwin' ? 'barra de menus' : 'bandeja'), JSON.stringify({ shown, off, text }));
+        showSettingsPane(pane); $('setClose').click(); await wait(20);
+      }
       // sobre: botão ao lado dos ajustes, com versão, autor e site; os ajustes não repetem isso
       {
         $('tbAbout').click(); await wait(30);
@@ -3975,6 +4321,18 @@
         await pick('neural');
         const back = state.audio.noiseSuppression === true && state.audio.noiseMode === 'neural' && !$('nsModeRow').hidden;
         chk('noiseMode', start && classic && off && back, JSON.stringify({ start, classic, off, back }));
+      }
+      // cancelamento de eco: automático por padrão; o aviso só aparece desligado nos alto-falantes
+      {
+        const pick = async (value) => { $('echoMode').value = value; $('echoMode').dispatchEvent(new Event('change', { bubbles: true })); await wait(30); };
+        const start = state.audio.echoMode === 'auto' && $('echoMode').value === 'auto' && $('speakerHint').hidden && $('echoHint').textContent.includes('Ligado agora') && !$('micModeRow').hidden;
+        await pick('off');
+        const off = state.audio.echoMode === 'off' && !$('speakerHint').hidden && $('echoHint').hidden && $('micModeRow').hidden;
+        await pick('on');
+        const on = state.audio.echoMode === 'on' && $('speakerHint').hidden && $('echoHint').textContent.includes('Ligado agora');
+        await pick('auto');
+        const back = state.audio.echoMode === 'auto' && $('speakerHint').hidden && !$('echoHint').hidden;
+        chk('echoMode', start && off && on && back, JSON.stringify({ start, off, on, back }));
       }
       // sensibilidade da detecção de voz: o controle, a calibração e os outros modos
       {
@@ -4096,17 +4454,7 @@
       await call('AddServerGroup', 4, 9); await call('SetChannelGroup', 4, 6); await wait(20);
       chk('groups', findClient(4).serverGroupIds.includes(9) && findClient(4).channelGroupId === 6);
 
-      // grupos e permissões
-      const pd = openPermissions(); await wait(40);
-      const pnames = () => pd.qa('.perm-rows tr[data-name]').map((tr) => tr.dataset.name);
-      const n0 = pnames().length;
-      pd.q('.f-pname').value = 'i_teste_power'; pd.q('.f-pval').value = '7'; pd.q('.f-padd').click(); await wait(40);
-      const added = pnames().includes('i_teste_power');
-      pd.q('.f-pname').value = 'permissão inválida'; pd.q('.f-padd').click(); await wait(40);
-      const perr = pd.q('.dlg-error').textContent !== '';
-      pd.q('.perm-rows tr[data-name="i_teste_power"] .rm').click(); await wait(40);
-      chk('perms', n0 > 0 && added && perr && !pnames().includes('i_teste_power'), n0 + '/' + added + '/' + perr);
-      pd.close();
+      if (part !== 'base') await selfTestAdmin(chk, wait, fire, row);
 
       // arquivos do canal
       openFiles(findChannel(3)); await wait(40);
@@ -4762,6 +5110,10 @@
     window.addEventListener('error', (e) => showBanner('Erro na interface: ' + (e.message || 'desconhecido')));
     window.addEventListener('unhandledrejection', (e) => showBanner('Erro na interface: ' + errText(e.reason)));
 
+    window.FuritoAdmin.init({
+      callOn, state: () => state, viewTab: () => curTab, normalize, openDialog, askText, askConfirm, localLine, iconHtml, icon, esc, errText, debounce,
+      fmtDate, fmtBytes, channelLabel, copy: (text) => bridge.copy(text),
+    });
     createTab('server', 'server', 0, 'Servidor');
     createTab('channel', 'channel', 0, 'Canal');
     bindUI();
@@ -4778,6 +5130,7 @@
     bridge.on('talking', onTalking);
     bridge.on('menu', onMenu);
     bridge.on('poke', onPoke);
+    bridge.on('hostMessage', onHostMessage);
     bridge.on('screen:signal', (sig) => window.FuritoScreen.onSignal(sig)); // cada sinal diz de que aba é; screen.js separa
     bridge.on('message', onMessage); // até o histórico inicial chegar, o que vier espera em chatQueue
 

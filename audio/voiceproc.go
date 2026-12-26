@@ -6,8 +6,9 @@ import (
 	"furito-ts/audio/rnnoise"
 )
 
-// Cadeia de tratamento do microfone: passa-altas → supressão de ruído →
-// ganho automático, mais as medidas usadas pelo detector de voz.
+// Cadeia de tratamento do microfone: passa-altas → supressão de ruído, mais as
+// medidas usadas pelo detector de voz. (O ganho automático vem depois, quando o
+// quadro vai para a fila de envio: ver micGain.)
 //
 // Há duas supressões de ruído:
 //
@@ -20,15 +21,15 @@ import (
 //     SNR a priori "decision directed", que é o que evita o chiado musical
 //     típico de subtração espectral. Só tira ruído constante.
 //
-// A análise espectral roda nos dois casos: é dela que saem as medidas do
-// detector de voz. No modo neural soma-se a elas a probabilidade de voz que o
-// RNNoise devolve, que continua certa com ventilador ao fundo e voz baixa,
-// onde a relação sinal/ruído sozinha não separa a fala do ambiente.
+// As duas rodam sempre, qualquer que seja a escolhida (inclusive nenhuma): o
+// detector de voz usa as medidas da análise espectral e a probabilidade de voz
+// que o RNNoise devolve, que continua certa com ventilador ao fundo e voz
+// baixa, onde a relação sinal/ruído sozinha não separa a fala do ambiente. A
+// escolha só decide qual áudio sai.
 //
-// No modo neural o microfone só abre com a rede de acordo e o áudio que sai é
-// o do RNNoise: o que ela trata como ruído (teclado, cliques, batidas) não tem
-// outro caminho para chegar à transmissão. A única exceção é a consoante que
-// abre uma frase (ver Plain).
+// O microfone só abre com a rede de acordo. No modo neural o que ela trata como
+// ruído (teclado, cliques, batidas) não tem outro caminho para chegar à
+// transmissão; a única exceção é a consoante que abre uma frase (ver Plain).
 
 // Modos de supressão de ruído.
 const (
@@ -37,16 +38,9 @@ const (
 	NoiseNeural  = "neural"
 )
 
-// NoiseDelay é o atraso, em amostras, que a supressão de ruído põe no áudio.
-func NoiseDelay(mode string) int {
-	switch mode {
-	case NoiseNeural:
-		return rnnoise.Delay
-	case NoiseClassic:
-		return nsHop
-	}
-	return 0
-}
+// NoiseDelay é o atraso, em amostras, que o tratamento põe no áudio: o do
+// RNNoise, em todos os modos, para as medidas da rede falarem do quadro que sai.
+const NoiseDelay = rnnoise.Delay
 
 const (
 	nsHop    = FrameSize / 2 // 10 ms
@@ -59,18 +53,13 @@ const (
 	nsSpeechHold    = 15  // hops (150 ms) em que a fala "segura" o estimador
 	nsSpeechCap     = 600 // hops (6 s): depois disso aprende mesmo com "fala"
 
-	vadDecim   = 6   // 48 kHz → 8 kHz
-	vadHistory = 400 // 50 ms a 8 kHz
-	vadWindow  = 240 // 30 ms
-	vadMinLag  = 20  // 400 Hz
-	vadMaxLag  = 114 // 70 Hz
-	vadMinSNR  = 4.0 // dB acima do ruído
-	// Vogais nasais ("ão", "um", "não") e "m"/"n" quase só têm graves, abaixo
-	// da faixa acima. Valem como voz pelo SNR dos graves, mas só para
-	// continuar uma voz que já vinha: sozinho, um grave com tom é uma pancada
-	// na mesa ou a ressonância de uma tecla.
-	vadMinLowSNR = 8.0
-	vadMinPitch  = 0.5 // periodicidade mínima para considerar voz
+	vadDecim    = 6   // 48 kHz → 8 kHz
+	vadHistory  = 400 // 50 ms a 8 kHz
+	vadWindow   = 240 // 30 ms
+	vadMinLag   = 20  // 400 Hz
+	vadMaxLag   = 114 // 70 Hz
+	vadMinSNR   = 4.0 // dB acima do ruído
+	vadMinPitch = 0.5 // periodicidade mínima para considerar voz
 	// A voz se sustenta; uma batida de tecla dá um pico e desaba. Abaixo
 	// disso (nível mínimo/máximo em blocos de 10 ms) o quadro é um estalo.
 	vadMinSustain = 0.25
@@ -79,7 +68,7 @@ const (
 	soundSNR    = 3.0
 	soundLowSNR = 6.0
 
-	// Modo neural: o que o RNNoise diz de cada quadro. Em fala a probabilidade
+	// O que o RNNoise diz de cada quadro. Em fala a probabilidade
 	// de voz fica em 1,00 e o som passa quase inteiro, com ou sem ventilador ao
 	// fundo; em ruído constante a probabilidade fica abaixo de 0,1 (medido com
 	// as vozes sintetizadas do sistema). Um teclado engana a rede por
@@ -124,10 +113,9 @@ type VoiceFeatures struct {
 	Periodicity float64 // 0..1: quão periódico (vozeado) é o quadro
 	HighRatio   float64 // 0..1: fração da energia acima de 3 kHz (alto em "s", "f", "ch")
 	Sustain     float64 // 0..1: menor/maior nível entre os blocos de 10 ms dos últimos 40 ms
-	Rise        float64 // quantas vezes o nível subiu dos 20 ms anteriores para estes (ataque, estalo)
-	Neural      float64 // 0..1: probabilidade de voz segundo o RNNoise (0 fora do modo neural)
-	Kept        float64 // 0..1: fração do nível do quadro que o RNNoise deixou passar (1 fora do modo neural)
-	Sure        bool    // modo neural: a rede tem certeza de que é voz e está deixando o som passar
+	Neural      float64 // 0..1: probabilidade de voz segundo o RNNoise
+	Kept        float64 // 0..1: fração do nível do quadro que o RNNoise deixou passar
+	Sure        bool    // a rede tem certeza de que é voz e está deixando o som passar
 	Sound       bool    // há som acima do ruído de fundo (voz ou não)
 	Pitched     bool    // tem tom de voz, mas o nível ainda não se sustentou (ataque de sílaba ou estalo)
 	Speech      bool    // voz detectada
@@ -166,22 +154,20 @@ type VoiceProcessor struct {
 
 	maxReduction float64 // ganho mínimo linear (piso da atenuação)
 
-	// Supressão neural (só existe enquanto o modo neural está em uso).
-	rn     *rnnoise.Denoiser
-	rnHeld [nsHop]float64     // os 10 ms que a análise espectral espera para andar junto com o RNNoise
-	rnProb [2]float64         // probabilidade de voz das duas últimas janelas do quadro anterior
-	plain  [FrameSize]float64 // o mesmo quadro tratado pela supressão clássica (ver Plain)
+	rn       *rnnoise.Denoiser
+	rnHeld   [nsHop]float64     // os 10 ms que a análise espectral espera para andar junto com o RNNoise
+	rnProb   [2]float64         // probabilidade de voz das duas últimas janelas do quadro anterior
+	rawHeld  [nsHop]float64     // mais 10 ms: o som sem supressão, alinhado com as duas saídas
+	plain    [FrameSize]float64 // o quadro tratado pela supressão clássica (ver Plain)
+	denoised [FrameSize]float64 // o quadro tratado pelo RNNoise (ver Denoised)
 
 	vadLP1, vadLP2 *biquad
 	vadBuf         [vadHistory]float64
 	vadPhase       int
 	prevLag        int        // período de tom do quadro anterior (0 = sem tom)
-	prevSpeech     bool       // o quadro anterior era voz
-	sureRun        int        // modo neural: quadros seguidos em que a rede tem certeza e o nível está firme
-	idle           int        // modo neural: quadros desde a última voz
+	sureRun        int        // quadros seguidos em que a rede tem certeza e o nível está firme
+	idle           int        // quadros desde a última voz
 	hopLevels      [4]float64 // nível dos últimos 4 blocos de 10 ms (sinal limpo)
-
-	agc *leveler
 }
 
 func NewVoiceProcessor() *VoiceProcessor {
@@ -191,8 +177,8 @@ func NewVoiceProcessor() *VoiceProcessor {
 		nb:     len(nsBandCenters),
 		vadLP1: newLowpass(900, 0.707),
 		vadLP2: newLowpass(900, 0.707),
-		// alvo ≈ -19 dBFS; pode reduzir até -6 dB e amplificar até +15 dB
-		agc: newLeveler(3600, 0.5, 5.6),
+		rn:     rnnoise.New(),
+		idle:   farAway,
 	}
 	p.SetReduction(24)
 	for i := range p.window {
@@ -239,50 +225,43 @@ func (p *VoiceProcessor) SetReduction(db float64) {
 	p.maxReduction = math.Pow(10, -db/20)
 }
 
-// Process trata um quadro de 20 ms no lugar e devolve as medidas dele.
-// noise escolhe a supressão de ruído (NoiseOff, NoiseClassic ou NoiseNeural) e
-// autoGain liga o ganho automático; as medidas são sempre calculadas sobre o
-// sinal limpo. O áudio sai atrasado de NoiseDelay(noise) amostras.
-func (p *VoiceProcessor) Process(frame []float64, noise string, autoGain bool) VoiceFeatures {
+// Process trata um quadro de 20 ms no lugar e devolve as medidas dele. noise
+// escolhe a supressão de ruído (NoiseOff, NoiseClassic ou NoiseNeural); as
+// medidas são sempre calculadas sobre o sinal limpo. O áudio sai atrasado de
+// NoiseDelay amostras.
+func (p *VoiceProcessor) Process(frame []float64, noise string) VoiceFeatures {
 	p.hpf.run(frame)
 
 	var feat VoiceFeatures
-	neural := noise == NoiseNeural
-	analysis := frame
-	var held [FrameSize]float64
-	if neural {
-		if p.rn == nil {
-			// Estado novo a cada vez que o modo é ligado: o antigo guardaria
-			// 20 ms de um áudio que já passou.
-			p.rn = rnnoise.New()
-			p.rnProb, p.sureRun, p.idle = [2]float64{}, 0, farAway
-			// A espera começa com o próprio começo do quadro, não com zeros:
-			// um trecho de silêncio absoluto faria o estimador de ruído partir
-			// do zero e tomar o ambiente por som durante meio segundo.
-			copy(p.rnHeld[:], frame[:nsHop])
-		}
-		// O RNNoise atrasa o áudio 20 ms e a análise espectral, 10: ela recebe
-		// a entrada 10 ms atrasada para as medidas falarem do mesmo trecho.
-		copy(held[:nsHop], p.rnHeld[:])
-		copy(held[nsHop:], frame[:nsHop])
-		copy(p.rnHeld[:], frame[nsHop:])
-		analysis = held[:]
-		// Cada probabilidade é a da janela de 20 ms que termina no trecho que
-		// acabou de entrar. O áudio que sai agora é o de 20 ms atrás: é coberto
-		// pelas duas janelas do quadro anterior e pela primeira deste.
-		p0 := p.rn.Process(frame[:nsHop])
-		p1 := p.rn.Process(frame[nsHop:])
-		feat.Neural = math.Max(p0, math.Max(p.rnProb[0], p.rnProb[1]))
-		p.rnProb = [2]float64{p0, p1}
-	} else {
-		p.rn = nil
+	if !p.primed {
+		// A espera começa com o próprio começo do quadro, não com zeros: um
+		// trecho de silêncio absoluto faria o estimador de ruído partir do zero e
+		// tomar o ambiente por som durante meio segundo.
+		copy(p.rnHeld[:], frame[:nsHop])
 	}
+	// O RNNoise atrasa o áudio 20 ms e a análise espectral, 10: ela recebe a
+	// entrada 10 ms atrasada para as medidas falarem do mesmo trecho.
+	var held, raw [FrameSize]float64
+	copy(held[:nsHop], p.rnHeld[:])
+	copy(held[nsHop:], frame[:nsHop])
+	copy(p.rnHeld[:], frame[nsHop:])
+	copy(raw[:nsHop], p.rawHeld[:])
+	copy(raw[nsHop:], held[:nsHop])
+	copy(p.rawHeld[:], held[nsHop:])
+	// Cada probabilidade é a da janela de 20 ms que termina no trecho que acabou
+	// de entrar. O áudio que sai agora é o de 20 ms atrás: é coberto pelas duas
+	// janelas do quadro anterior e pela primeira deste.
+	copy(p.denoised[:], frame)
+	p0 := p.rn.Process(p.denoised[:nsHop])
+	p1 := p.rn.Process(p.denoised[nsHop:])
+	feat.Neural = math.Max(p0, math.Max(p.rnProb[0], p.rnProb[1]))
+	p.rnProb = [2]float64{p0, p1}
 
 	var clean [FrameSize]float64
 	var highSum float64
 	var snrSum [3]float64
 	for h := 0; h < 2; h++ {
-		in := analysis[h*nsHop : (h+1)*nsHop]
+		in := held[h*nsHop : (h+1)*nsHop]
 		snr, high := p.hop(clean[h*nsHop:(h+1)*nsHop], in)
 		for i := range snrSum {
 			snrSum[i] += snr[i]
@@ -301,56 +280,42 @@ func (p *VoiceProcessor) Process(frame []float64, noise string, autoGain bool) V
 	if hi > 0 {
 		feat.Sustain = lo / hi
 	}
-	feat.Rise = math.Max(p.hopLevels[2], p.hopLevels[3]) / (math.Min(p.hopLevels[0], p.hopLevels[1]) + 1)
 	feat.Level = rmsFloat(clean[:])
-	feat.Kept = 1
-	if neural {
-		// A análise espectral e o RNNoise trataram o mesmo trecho: a razão
-		// entre os dois níveis diz quanto do som a rede considerou voz.
-		feat.Kept = math.Min(1, rmsFloat(frame)/(feat.Level+1))
-	}
+	// A análise espectral e o RNNoise trataram o mesmo trecho: a razão entre os
+	// dois níveis diz quanto do som a rede considerou voz.
+	feat.Kept = math.Min(1, rmsFloat(p.denoised[:])/(feat.Level+1))
 	// A rede reconhece fala que mal passa do ruído (voz baixa, ventilador), onde
 	// a relação sinal/ruído não basta nem para dizer que há som.
-	heard := neural && feat.Neural >= neuralHeard
+	heard := feat.Neural >= neuralHeard
 	feat.Sound = feat.SNR >= soundSNR || feat.HighSNR >= soundSNR || feat.LowSNR >= soundLowSNR || heard
 	var lag int
 	feat.Periodicity, lag = p.periodicity(clean[:])
 	if feat.Periodicity < vadMinPitch {
 		lag = 0
 	}
-	// Voz = acima do ruído, periódica, e com o tom parecido com o do quadro
-	// anterior. O tom da fala muda devagar; estalos de teclado até parecem
-	// periódicos num quadro isolado, mas não repetem o mesmo período.
+	// Tom firme = periódico e parecido com o do quadro anterior. O tom da fala
+	// muda devagar; estalos de teclado até parecem periódicos num quadro
+	// isolado, mas não repetem o mesmo período.
 	steady := lag > 0 && p.prevLag > 0 && math.Abs(float64(lag-p.prevLag)) <= 0.2*float64(lag)
 	p.prevLag = lag
-	loud := feat.SNR >= vadMinSNR || (p.prevSpeech && feat.LowSNR >= vadMinLowSNR && feat.Sustain >= 0.5)
-	feat.Pitched = steady && loud && feat.Level > 20
-	feat.Speech = feat.Pitched && feat.Sustain >= vadMinSustain
-	if neural {
-		p.neuralVoice(&feat, steady)
-	}
-	p.prevSpeech = feat.Speech
+	p.neuralVoice(&feat, steady)
 	if feat.Speech {
 		p.speechHold = nsSpeechHold
 	}
 
-	if noise == NoiseClassic {
-		copy(frame, clean[:])
-	}
 	p.plain = clean
-	if autoGain {
-		// No modo neural o ganho só aprende com os quadros que a rede deixou
-		// passar como voz: nos outros o RNNoise abaixou o som, e medir esse
-		// nível faria o ganho subir ao máximo à toa.
-		before := p.agc.gain
-		p.agc.run(frame, feat.Speech && (!neural || feat.Sure))
-		ramp(p.plain[:], before, p.agc.gain) // o mesmo ganho nas duas versões
+	switch noise {
+	case NoiseNeural:
+		copy(frame, p.denoised[:])
+	case NoiseClassic:
+		copy(frame, clean[:])
+	default:
+		copy(frame, raw[:])
 	}
 	return feat
 }
 
-// neuralVoice refaz a decisão de voz do quadro no modo neural. Quem diz se há
-// voz passa a ser a rede, no lugar da relação sinal/ruído; o tom firme e a
+// neuralVoice decide se o quadro é voz. Quem diz é a rede; o tom firme e a
 // sustentação continuam sendo a defesa contra o teclado, que a engana por
 // instantes. Sem tom firme (voz rouca, palavra curta), a certeza da rede só
 // vale depois de 100 ms com o nível firme, tempo que uma tecla não dura.
@@ -360,7 +325,7 @@ func (p *VoiceProcessor) Process(frame []float64, noise string, autoGain bool) V
 // tom. Nas 11 vozes medidas (6 leituras gravadas, 5 vozes sintetizadas)
 // nenhum trecho de fala dependeu delas.
 //
-// feat chega com Pitched e Speech calculados pelas medidas clássicas.
+// steady diz se o quadro tem tom firme.
 func (p *VoiceProcessor) neuralVoice(feat *VoiceFeatures, steady bool) {
 	feat.Sure = feat.Neural >= neuralSure && feat.Kept >= neuralKept
 	if p.idle > neuralIdle && feat.Level < neuralFloor && feat.SNR < vadMinSNR {
@@ -381,14 +346,18 @@ func (p *VoiceProcessor) neuralVoice(feat *VoiceFeatures, steady bool) {
 	}
 }
 
-// Plain devolve o último quadro tratado pela supressão clássica, alinhado e
-// com o mesmo ganho do que Process deixou no quadro. Serve ao modo neural: o
-// RNNoise só reconhece a fala quando a vogal chega e, até lá, trata a
-// consoante que abre a frase ("s", "f", "ch") como ruído — sem isto, em 5 de
-// 134 frases medidas o começo perdia mais de 6 dB, e em 3 delas sumia. O
-// transmissor usa esta versão só nesses quadros (ver Engine.pick). O conteúdo
-// vale até a próxima chamada de Process.
+// Plain devolve o último quadro tratado pela supressão clássica, alinhado com o
+// que Process deixou no quadro. Serve ao modo neural: o RNNoise só reconhece a
+// fala quando a vogal chega e, até lá, trata a consoante que abre a frase ("s",
+// "f", "ch") como ruído — sem isto, em 5 de 134 frases medidas o começo perdia
+// mais de 6 dB, e em 3 delas sumia. O transmissor usa esta versão só nesses
+// quadros (ver Engine.pick). O conteúdo vale até a próxima chamada de Process.
 func (p *VoiceProcessor) Plain() []float64 { return p.plain[:] }
+
+// Denoised devolve o último quadro tratado pelo RNNoise, nas mesmas condições de
+// Plain. Serve aos outros modos: é ele que sai nas pausas da fala, para a
+// digitação não ir junto com o microfone aberto.
+func (p *VoiceProcessor) Denoised() []float64 { return p.denoised[:] }
 
 // hop processa 10 ms: devolve em out o trecho limpo e retorna o SNR (dB) nos
 // graves, na faixa da voz e nos agudos, e a fração da energia limpa que está

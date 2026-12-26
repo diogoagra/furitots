@@ -20,6 +20,7 @@ import (
 	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"furito-ts/backend"
+	"furito-ts/tray"
 )
 
 //go:embed all:frontend
@@ -59,6 +60,7 @@ func main() {
 	}
 
 	emitter := &windowEmitter{}
+	var quitting atomic.Bool // alguém pediu para sair, e não só para fechar a janela
 	var startHotkeys sync.Once
 	// Só a API vai para a janela; os ganchos de desenvolvimento entram apenas
 	// em executáveis compilados para isso (ver devhooks.go).
@@ -90,7 +92,11 @@ func main() {
 			emitter.ctx.Store(&ctx)
 			log.Print("janela criada")
 			app.SetEmitter(emitter)
-			app.SetQuit(func() { runtime.Quit(ctx) })
+			app.SetQuit(func() {
+				quitting.Store(true)
+				runtime.Quit(ctx)
+			})
+			startTray(ctx, app)
 			app.SetOpenPicker(func(title string, multiple bool) ([]string, error) {
 				if multiple {
 					return runtime.OpenMultipleFilesDialog(ctx, runtime.OpenDialogOptions{Title: title})
@@ -126,7 +132,20 @@ func main() {
 			startHotkeys.Do(app.StartHotkeys) // precisa da janela já em execução
 			devDomReady(ctx)
 		},
+		// No macOS só passam por aqui os pedidos de encerrar (tray.HideInstead é
+		// sempre falso); no Windows, também o X da janela.
+		OnBeforeClose: func(ctx context.Context) (prevent bool) {
+			if quitting.Load() || !tray.HideInstead() {
+				return false
+			}
+			runtime.WindowHide(ctx)
+			if app.TrayHintDue() {
+				tray.Hint("O Furito TS continua aberto", "A conexão e o microfone seguem ligados. Para voltar ou sair, use este ícone.")
+			}
+			return true
+		},
 		OnShutdown: func(ctx context.Context) {
+			tray.Stop()
 			app.Shutdown()
 		},
 	})
@@ -134,6 +153,34 @@ func main() {
 		fatal(logFile, "Erro ao abrir a janela", err)
 	}
 	log.Print("encerrado")
+}
+
+// startTray põe o ícone na barra de menus ou na bandeja. Sem ele o app
+// funciona igual; só não dá para deixá-lo aberto com a janela fechada.
+func startTray(ctx context.Context, app *backend.App) {
+	if !tray.Available() {
+		return
+	}
+	err := tray.Start(func(action tray.Action) {
+		if action != tray.Open {
+			app.TrayAction(action)
+			return
+		}
+		if goruntime.GOOS == "darwin" {
+			// aqui fechar a janela esconde o app inteiro, e trazê-la para a
+			// frente não a tira do Dock se estava minimizada
+			runtime.Show(ctx)
+			if runtime.WindowIsMinimised(ctx) {
+				runtime.WindowUnminimise(ctx)
+			}
+		}
+		runtime.WindowShow(ctx)
+	})
+	if err != nil {
+		log.Printf("ícone na bandeja: %v", err)
+		return
+	}
+	app.SetTray(tray.Set)
 }
 
 func buildMenu(app *backend.App) *menu.Menu {
@@ -157,6 +204,7 @@ func buildMenu(app *backend.App) *menu.Menu {
 	conn.AddText("Aba anterior", keys.Combo("[", keys.CmdOrCtrlKey, keys.ShiftKey), action("prevTab"))
 	conn.AddText("Fechar aba", keys.Combo("w", keys.CmdOrCtrlKey, keys.ShiftKey), action("closeTab"))
 	conn.AddSeparator()
+	conn.AddText("Administrar servidor…", nil, action("admin"))
 	conn.AddText("Favoritos…", keys.CmdOrCtrl("b"), action("bookmarks"))
 	conn.AddText("Scripts…", keys.Combo("j", keys.CmdOrCtrlKey, keys.ShiftKey), action("scripts"))
 	conn.AddText("Ajustes…", keys.CmdOrCtrl(","), action("settings"))

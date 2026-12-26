@@ -183,15 +183,15 @@ func TestLiveAdmin(t *testing.T) {
 
 	// ---- permissões
 	guest := groupByName(state(adminEm).Groups.Server, "Guest")
-	perms, err := a.GetGroupPermissions("server", guest)
+	perms, err := a.GetPermissions("servergroup", guest, 0)
 	must("listar permissões", err)
 	t.Logf("grupo Guest: %d permissões", len(perms))
 	if len(perms) < 10 {
 		t.Errorf("lista de permissões curta demais: %d", len(perms))
 	}
-	must("definir permissão", a.SetGroupPermission("server", guest, "i_client_poke_power", 77, false, false))
+	must("definir permissão", a.SetPermissions("servergroup", guest, 0, []PermDTO{{Name: "i_client_poke_power", Value: 77}}))
 	find := func(name string) (PermDTO, bool) {
-		list, _ := a.GetGroupPermissions("server", guest)
+		list, _ := a.GetPermissions("servergroup", guest, 0)
 		for _, p := range list {
 			if p.Name == name {
 				return p, true
@@ -202,11 +202,11 @@ func TestLiveAdmin(t *testing.T) {
 	if p, ok := find("i_client_poke_power"); !ok || p.Value != 77 {
 		t.Errorf("permissão não foi gravada: %+v ok=%v", p, ok)
 	}
-	must("remover permissão", a.RemoveGroupPermission("server", guest, "i_client_poke_power"))
+	must("remover permissão", a.RemovePermissions("servergroup", guest, 0, []string{"i_client_poke_power"}))
 	if _, ok := find("i_client_poke_power"); ok {
 		t.Error("permissão removida ainda aparece")
 	}
-	if _, err := v.GetGroupPermissions("server", guest); err == nil {
+	if _, err := v.GetPermissions("servergroup", guest, 0); err == nil {
 		t.Error("convidado não deveria poder listar permissões")
 	}
 

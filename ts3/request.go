@@ -2,6 +2,7 @@ package ts3
 
 import (
 	"errors"
+	"regexp"
 	"strconv"
 	"sync"
 	"time"
@@ -28,8 +29,46 @@ type requester struct {
 }
 
 // request envia um comando e espera o servidor confirmar. Devolve os itens
-// das linhas cujo nome está em collect (ex.: "notifyfilelist").
+// das linhas cujo nome está em collect (ex.: "notifyfilelist"). Uma recusa por
+// falta de permissão vem com o nome da permissão que faltou.
 func (c *Client) request(cmd string, collect ...string) ([]map[string]string, error) {
+	items, err := c.requestOnce(cmd, collect...)
+	return items, c.explain(err)
+}
+
+// maxFloodWait é o quanto se espera calado quando o servidor pede calma. Depois
+// de uma série de recusas ele chega a pedir meio minuto: aí é melhor dizer.
+const maxFloodWait = 4 * time.Second
+
+// ask é o request das telas de administração, que fazem vários pedidos
+// seguidos: se o servidor reclamar do excesso (o comando não é executado),
+// espera o tempo que ele pede, se for pouco, e tenta de novo.
+func (c *Client) ask(cmd string, collect ...string) ([]map[string]string, error) {
+	for attempt := 0; ; attempt++ {
+		items, err := c.requestOnce(cmd, collect...)
+		var se *ServerError
+		if !errors.As(err, &se) || !se.Flood() {
+			return items, c.explain(err)
+		}
+		wait := se.retryIn()
+		if attempt >= 4 || wait > maxFloodWait {
+			return items, err
+		}
+		time.Sleep(wait + 100*time.Millisecond)
+	}
+}
+
+var retryIn = regexp.MustCompile(`(\d{1,6}) ?ms`)
+
+// retryIn lê quanto o servidor pede para esperar ("retry in 1834ms").
+func (e *ServerError) retryIn() time.Duration {
+	if m := retryIn.FindStringSubmatch(e.Extra); m != nil {
+		return time.Duration(atoi(m[1])) * time.Millisecond
+	}
+	return 1500 * time.Millisecond
+}
+
+func (c *Client) requestOnce(cmd string, collect ...string) ([]map[string]string, error) {
 	s := c.session()
 	if s == nil || !s.connected.Load() {
 		return nil, errors.New("não conectado")
@@ -78,7 +117,7 @@ func (c *Client) requestLine(name string, items []map[string]string) bool {
 		}
 		var err error
 		if id := items[0]["id"]; id != "" && id != "0" {
-			err = &ServerError{ID: atoi(id), Message: translateError(items[0]["msg"]), Extra: items[0]["extra_msg"]}
+			err = serverError(items[0])
 		}
 		c.req.cur = nil
 		p.done <- err

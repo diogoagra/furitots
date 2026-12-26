@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 	"furito-ts/audio"
 	"furito-ts/hotkey"
 	"furito-ts/screencap"
+	"furito-ts/tray"
 	"furito-ts/ts3"
 )
 
@@ -74,6 +74,7 @@ type App struct {
 	dirPicker  atomic.Pointer[DirPicker]
 	quit       atomic.Pointer[func()]
 	savePicker atomic.Pointer[SavePicker]
+	trayUpdate atomic.Pointer[func(tray.State)]
 	hotkeys    *hotkey.Manager
 	historyDir string
 	historyMu  sync.Mutex // um de cada vez nos arquivos de histórico
@@ -202,13 +203,19 @@ func NewApp(opts Options) (*App, error) {
 	a.engine.SetNoiseMode(a.settings.noiseMode())
 	a.engine.SetAutoGain(a.settings.AutoGain)
 	a.engine.SetNormalizeVoices(a.settings.NormalizeVoices)
-	a.engine.SetEchoCancellation(a.settings.EchoCancellation)
+	a.engine.SetEchoMode(a.settings.EchoMode)
 	a.engine.Soundboard().SetVolume(a.settings.SoundboardVolume)
 	a.engine.SetInputDevice(a.settings.InputDevice)
 	a.engine.SetOutputDevice(a.settings.OutputDevice)
 
 	a.view = a.newConn() // sempre há uma conexão (uma aba), mesmo desconectada
 	a.setMic(a.view)
+	a.engine.OnDevicesChange(func(err error) {
+		if err != nil {
+			a.addLog("warn", err.Error())
+		}
+		a.markDirty()
+	})
 
 	go a.emitLoop()
 	return a, nil
@@ -330,6 +337,7 @@ func (a *App) publish() {
 			c.sync(c.client.Snapshot())
 		}
 	}
+	a.updateTray(a.engine.Transmitting())
 	tabs := a.tabList()
 	switch {
 	case emit:
@@ -410,6 +418,9 @@ func (a *App) emitLoop() {
 			if self == lastSelf && tx == lastTx && level == lastLevel && prob == lastProb && sameIDs(talking, lastTalking) && slices.Equal(busy, lastBusy) {
 				continue
 			}
+			if tx != lastTx {
+				a.updateTray(tx)
+			}
 			lastTalking, lastSelf, lastTx, lastLevel, lastProb, lastBusy = talking, self, tx, level, prob, busy
 			ids := make([]int, len(talking))
 			for i, id := range talking {
@@ -444,6 +455,7 @@ func (c *conn) onConnected() {
 	c.app.mu.Unlock()
 
 	c.loadHistory(historyKey)
+	c.onHostMessage(snap.Server, reconnected)
 	if reconnected {
 		c.addLog("success", "Reconectado")
 		if rejoin > 0 {
@@ -742,9 +754,11 @@ func (c *conn) buildState() State {
 		Screen:           c.app.settings.Screen.dto(),
 		Platform:         runtime.GOOS,
 		PokePopup:        c.app.settings.PokePopup,
+		Tray:             tray.Available(),
+		CloseToTray:      c.app.settings.CloseToTray,
 		Images:           ImagesDTO{Mode: c.app.settings.RemoteImages, Trusted: snap.Server.UID != "" && c.app.settings.ImageServers[snap.Server.UID]},
 		Bookmarks:        append([]Bookmark{}, c.app.settings.Bookmarks...),
-		Groups:           GroupsDTO{Server: []GroupEntry{}, Channel: []GroupEntry{}},
+		Groups:           GroupsDTO{Server: groupEntries(snap.ServerGroups), Channel: groupEntries(snap.ChannelGroups)},
 		Hotkeys: HotkeysDTO{
 			PTT:          c.app.settings.Hotkeys["ptt"],
 			ToggleMute:   c.app.settings.Hotkeys["toggleMute"],
@@ -762,6 +776,15 @@ func (c *conn) buildState() State {
 			UID:            snap.Server.UID,
 			BannerURL:      snap.Server.BannerURL,
 			BannerLink:     snap.Server.BannerLink,
+			IconID:         snap.Server.IconID,
+			ButtonURL:      snap.Server.ButtonURL,
+			ButtonTooltip:  snap.Server.ButtonTooltip,
+			ButtonLink:     snap.Server.ButtonLink,
+
+			DefaultServerGroup:       snap.Server.DefaultServerGroup,
+			DefaultChannelGroup:      snap.Server.DefaultChannelGroup,
+			DefaultChannelAdminGroup: snap.Server.DefaultChannelAdminGroup,
+			PermsRev:                 snap.PermsRev,
 		},
 		Self: SelfDTO{
 			ClientID:       int(snap.SelfID),
@@ -785,7 +808,9 @@ func (c *conn) buildState() State {
 			NoiseSuppression:          c.app.settings.NoiseSuppression,
 			NoiseMode:                 c.app.settings.NoiseMode,
 			AutoGain:                  c.app.engine.AutoGain(),
-			EchoCancellation:          c.app.engine.EchoCancellation(),
+			EchoMode:                  c.app.engine.EchoMode(),
+			EchoActive:                c.app.engine.EchoActive(),
+			OnSpeakers:                c.app.engine.OnSpeakers(),
 			EchoCancellationAvailable: audio.EchoCancellationAvailable(),
 			NormalizeVoices:           c.app.engine.NormalizeVoices(),
 			MicTest:                   c.app.engine.MicTest(),
@@ -811,15 +836,6 @@ func (c *conn) buildState() State {
 	}
 	c.app.mu.Unlock()
 
-	for id, g := range snap.ServerGroups {
-		st.Groups.Server = append(st.Groups.Server, GroupEntry{ID: id, Name: g.Name, IconID: g.IconID, Type: g.Type})
-	}
-	for id, g := range snap.ChannelGroups {
-		st.Groups.Channel = append(st.Groups.Channel, GroupEntry{ID: id, Name: g.Name, IconID: g.IconID, Type: g.Type})
-	}
-	sort.Slice(st.Groups.Server, func(i, j int) bool { return st.Groups.Server[i].ID < st.Groups.Server[j].ID })
-	sort.Slice(st.Groups.Channel, func(i, j int) bool { return st.Groups.Channel[i].ID < st.Groups.Channel[j].ID })
-
 	for _, oc := range snap.Channels {
 		ch := oc.Channel
 		st.Channels = append(st.Channels, ChannelDTO{
@@ -839,6 +855,10 @@ func (c *conn) buildState() State {
 			NeededTalkPower: ch.NeededTalkPower,
 			IconID:          ch.IconID,
 			IsTemporary:     !ch.IsPermanent && !ch.IsSemiPermanent,
+
+			BannerURL:        ch.BannerURL,
+			BannerMode:       ch.BannerMode,
+			MaxFamilyClients: ch.MaxFamilyClients,
 		})
 	}
 
@@ -885,7 +905,7 @@ func (c *conn) buildState() State {
 		}
 		// Clientes Furito anunciam a versão de verdade em client_meta_data; a
 		// versão "oficial" deles é só a assinatura exigida pelo servidor. Na
-		// interface aparecem como "Furito TS 1.2.0" (o sistema em que rodam
+		// interface aparecem como "Furito TS 1.3.0" (o sistema em que rodam
 		// não é anunciado, e o "Linux" da assinatura não é verdade).
 		if v := furitoVersion(cl.MetaData); v != "" {
 			dto.Furito = true
@@ -1031,17 +1051,20 @@ type Settings struct {
 
 	// VADFloor: sensibilidade da detecção de voz — o nível que a voz precisa
 	// atingir para abrir o microfone. 0 = sem piso.
-	VADFloor         float64        `json:"vadFloor"`
-	VADMode          string         `json:"vadMode"`
-	NoiseSuppression bool           `json:"noiseSuppression"` // ligada ou desligada
-	NoiseMode        string         `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
-	AutoGain         bool           `json:"autoGain"`
-	EchoCancellation bool           `json:"echoCancellation"`
-	NormalizeVoices  bool           `json:"normalizeVoices"`
-	SoundboardVolume float64        `json:"soundboardVolume"`
-	Sounds           []SoundSetting `json:"sounds"`
-	NotifySounds     bool           `json:"notifySounds"`
-	NotifyPack       string         `json:"notifyPack"`
+	VADFloor         float64 `json:"vadFloor"`
+	VADMode          string  `json:"vadMode"`
+	NoiseSuppression bool    `json:"noiseSuppression"` // ligada ou desligada
+	NoiseMode        string  `json:"noiseMode"`        // o tipo, quando ligada: neural (RNNoise) | classic
+	AutoGain         bool    `json:"autoGain"`
+	EchoMode         string  `json:"echoMode"` // auto (com alto-falantes) | on | off
+	// Até a versão 1.2.0 só havia ligado ou desligado, e desligado era o padrão.
+	// Só é lido, para quem tinha ligado continuar com ele.
+	OldEchoCancellation bool           `json:"echoCancellation,omitempty"`
+	NormalizeVoices     bool           `json:"normalizeVoices"`
+	SoundboardVolume    float64        `json:"soundboardVolume"`
+	Sounds              []SoundSetting `json:"sounds"`
+	NotifySounds        bool           `json:"notifySounds"`
+	NotifyPack          string         `json:"notifyPack"`
 
 	AutoReconnect bool               `json:"autoReconnect"`
 	Bookmarks     []Bookmark         `json:"bookmarks"`
@@ -1064,6 +1087,11 @@ type Settings struct {
 	// PokePopup: abrir uma janela quando alguém nos cutuca. Desligado, a
 	// cutucada só toca o aviso sonoro e aparece no registro do servidor.
 	PokePopup bool `json:"pokePopup"`
+	// CloseToTray: fechar a janela deixa o app aberto no ícone da barra de
+	// menus ou da bandeja. Desligado, fechar a janela encerra o app.
+	CloseToTray bool `json:"closeToTray"`
+	// TrayHintShown: o aviso de que o app continua na bandeja já apareceu.
+	TrayHintShown bool `json:"trayHintShown,omitempty"`
 }
 
 // SoundSetting é um som adicionado pelo usuário ao soundboard. O arquivo é
@@ -1092,6 +1120,7 @@ func loadSettings(path string) Settings {
 		NotifyPack:       "default",
 		AutoReconnect:    true,
 		PokePopup:        true,
+		CloseToTray:      true,
 	}
 	if data, err := os.ReadFile(path); err == nil {
 		json.Unmarshal(data, &s)
@@ -1129,6 +1158,14 @@ func loadSettings(path string) Settings {
 	if s.NoiseMode != audio.NoiseClassic {
 		s.NoiseMode = audio.NoiseNeural
 	}
+	if s.EchoMode != audio.EchoOn && s.EchoMode != audio.EchoOff {
+		if s.EchoMode == "" && s.OldEchoCancellation {
+			s.EchoMode = audio.EchoOn
+		} else {
+			s.EchoMode = audio.EchoAuto
+		}
+	}
+	s.OldEchoCancellation = false
 	return s
 }
 
