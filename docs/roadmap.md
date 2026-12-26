@@ -22,7 +22,7 @@ total fixo, que derruba transferências demoradas. O plano, em etapas:
    app. (O servidor TeamSpeak 6 aceita retomar download e envio; foi
    conferido.)
 5. **Arquivos no bate-papo**: soltar ou colar um arquivo envia para o canal e
-   posta o link; definir o próprio avatar; enviar ícones.
+   posta o link; definir o próprio avatar.
 
 ## Recursos novos
 
@@ -43,9 +43,7 @@ total fixo, que derruba transferências demoradas. O plano, em etapas:
 
 ## Paridade com o cliente TeamSpeak que ainda falta
 
-Lista de banimentos · permissões por canal e por cliente · criar e listar
-chaves de privilégio · lista de clientes offline · mensagens offline ·
-reclamações.
+Mensagens offline.
 
 ## Fora do plano
 

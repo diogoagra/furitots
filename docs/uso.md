@@ -1,7 +1,7 @@
 # Uso diário e administração
 
-O que o app faz além da voz: atalhos, identidades, moderação, arquivos, ícones
-e onde ficam os dados.
+O que o app faz além da voz: atalhos, identidades, moderação, administração do
+servidor, arquivos, ícones e onde ficam os dados.
 
 ## Recursos do dia a dia
 
@@ -35,15 +35,19 @@ e onde ficam os dados.
 - **Moderação**: mover, expulsar (canal/servidor), banir, cutucar, dar e pedir
   a palavra. Uma cutucada recebida abre uma janela, toca o aviso sonoro e
   aparece no registro do servidor; em Ajustes → Conexão dá para desligar a
-  janela e ficar só com o som e o registro. **Canais**: criar, editar, apagar. **Grupos**: atribuir grupos de
-  servidor e de canal; ver e editar as permissões de um grupo.
+  janela e ficar só com o som e o registro.
+- **Canais**: criar, editar e apagar, pelo botão direito. Arraste um canal na
+  árvore para mudar a ordem ou o canal pai (o app pergunta antes); arraste uma
+  pessoa para movê-la.
+- **Grupos, permissões e o resto do servidor**: ver [Administrar o
+  servidor](#administrar-o-servidor).
 - **Sussurro** para um cliente ou um canal; **arquivos do canal** (listar,
   baixar, enviar, criar pasta, apagar).
 
-Cada ação espera a confirmação do servidor e mostra o erro dele (por exemplo
-"permissão insuficiente") em vez de falhar em silêncio.
+Cada ação espera a confirmação do servidor e mostra o erro dele em vez de
+falhar em silêncio. Quando falta uma permissão, a mensagem diz qual.
 
-As janelas internas (Ajustes, Favoritos, cutucada, permissões…) são painéis
+As janelas internas (Ajustes, Favoritos, cutucada, administração…) são painéis
 dentro da janela do app: arrastam pelo título, sempre cabem na janela (o miolo
 rola; título e botões ficam à vista) e voltam ao centro a cada abertura.
 
@@ -114,6 +118,46 @@ e o app volta pelo ícone (ou pelo Dock). Para sair de vez, use "Sair do Furito
 TS" no menu do ícone, Cmd+Q no macOS ou Conexões → Sair no Windows. Se preferir
 que fechar a janela encerre o app, desmarque a opção em Ajustes → Conexão → *Ao
 fechar a janela*.
+
+## Administrar o servidor
+
+Botão direito no nome do servidor → *Administrar servidor…*, ou o mesmo item no menu
+Conexões. Tudo fica numa janela só:
+
+![A janela de administração na seção de grupos, com as permissões do grupo Normal](img/administrar.png)
+
+| Seção | O que dá para fazer |
+|---|---|
+| Servidor | Nome, ícone, senha, vagas, boas-vindas, aviso ao entrar, banner, botão, segurança, proteção contra excesso de comandos, grupos padrão, cotas e o que o servidor registra |
+| Grupos do servidor, Grupos de canal | Criar, copiar, renomear, apagar, trocar o ícone e a ordem (arrastando); as permissões; quem está no grupo |
+| Canais | *Quem pode* entrar, ver, falar, baixar, enviar, editar e apagar, escolhendo pelos grupos; ou todas as permissões do canal |
+| Ícones | Enviar (PNG, JPG ou GIF, reduzidos para 16×16), ver onde cada um é usado, apagar |
+| Pessoas | Quem já passou pelo servidor, mesmo desconectado: grupos, anotação, permissões e *Por que pode ou não* |
+| Banimentos | Ver, desfazer e criar, por identidade, IP ou apelido |
+| Chaves e senhas | Chaves de privilégio e senhas temporárias do servidor |
+| Reclamações, Registro | Ler e apagar as reclamações; ler e filtrar o registro do servidor |
+
+- **O que você não pode fazer aparece esmaecido**, e a linha no pé da janela diz
+  qual permissão falta. O servidor não informa todas as permissões: as que ele
+  não informa ficam acesas e, se faltarem, a recusa diz o nome.
+- **Permissões salvam na hora**; as configurações do servidor só com *Salvar*,
+  e a janela pergunta antes de descartar mudanças.
+- **A janela fica presa ao servidor em que foi aberta** (o nome está no
+  título). Trocar de aba não muda o que está sendo editado.
+- **Por que pode ou não**, na ficha de uma pessoa conectada ou não, mostra de
+  onde vem cada permissão dela num canal: do grupo, do canal ou dela mesma.
+- **Atalhos pelo botão direito**: num canal, *Permissões do canal…* e *Ícone…*;
+  numa pessoa, *Permissões…*, *Ícone…*, *Anotação…* e *Reclamar…*.
+- O que não tem volta pede confirmação e diz a consequência: apagar um grupo
+  com gente dentro, apagar um ícone em uso, sair do próprio grupo, mudar uma
+  permissão que tiraria o seu acesso. Para limpar todos os banimentos é preciso
+  digitar o nome do servidor.
+- Chaves, senhas temporárias e o último IP de uma pessoa só aparecem com um
+  clique.
+
+O **aviso ao entrar**, o **botão do servidor** e o **banner de canal** também
+são mostrados a quem entra. As imagens deles seguem a regra das imagens de fora
+(abaixo).
 
 ## Ícones, avatares e descrições
 
