@@ -13,6 +13,9 @@ typedef struct {
     char input[256];  // uid
     char output[256]; // uid
     int speaker;      // a saída é alto-falante: 1 sim, 0 não (fone), -1 não dá para saber
+    int rawMic;       // o microfone embutido está com os canais crus à mostra (ver rawBuiltInMic)
+    int shared;       // outro programa está usando um microfone: 1 sim, 0 não, -1 não dá para saber
+    char better[256]; // nome do microfone do Mac, se o em uso é o de um fone Bluetooth em qualidade de telefone
 } FuritoRoute;
 
 // Resolve os dispositivos pelos nomes escolhidos ("" ou desconectado = o padrão

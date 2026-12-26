@@ -43,21 +43,22 @@ func (v *vpUnit) stop() {
 	v.handle.Delete()
 }
 
-// currentRoute diz quais dispositivos valem agora para os nomes escolhidos.
-func currentRoute(input, output string) audioRoute {
+// currentRoute diz quais dispositivos valem agora para os nomes escolhidos, e em
+// que estado está o microfone.
+func currentRoute(input, output string) (audioRoute, micState) {
 	in, out := C.CString(input), C.CString(output)
 	defer C.free(unsafe.Pointer(in))
 	defer C.free(unsafe.Pointer(out))
 	var r C.FuritoRoute
 	C.furito_route(in, out, &r)
-	route := audioRoute{input: C.GoString(&r.input[0]), output: C.GoString(&r.output[0])}
+	route := audioRoute{input: C.GoString(&r.input[0]), output: C.GoString(&r.output[0]), betterMic: C.GoString(&r.better[0])}
 	switch r.speaker {
 	case 1:
 		route.kind = outputSpeaker
 	case 0:
 		route.kind = outputHeadphones
 	}
-	return route
+	return route, micState{raw: r.rawMic != 0, shared: r.shared != 0}
 }
 
 //export furitoVPCapture

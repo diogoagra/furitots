@@ -33,6 +33,7 @@ type devices struct {
 	vpRoute audioRoute  // os que estavam valendo quando vp abriu
 	refused *audioRoute // com estes o sistema recusou a unidade de voz
 	leaky   string      // saída em que o microfone ouviu os avisos sonoros
+	taken   takenMic    // outro programa tomou o microfone embutido
 
 	playBuf []int16 // só o callback de saída usa
 	micAcc  []int16 // só o callback de captura usa
@@ -175,21 +176,18 @@ func (e *Engine) startMalgoPlaybackLocked() error {
 		cfg.Playback.DeviceID = chosen.ID.Pointer()
 	}
 	cfg.Playback.Format = malgo.FormatS16
-	cfg.Playback.Channels = 1
+	cfg.Playback.Channels = 2 // numa saída mono o miniaudio soma os dois lados
 	cfg.SampleRate = SampleRate
 	cfg.PeriodSizeInMilliseconds = 10
 
 	dev, err := malgo.InitDevice(e.dev.ctx.Context, cfg, malgo.DeviceCallbacks{
 		Data: func(out, _ []byte, frames uint32) {
-			n := int(frames)
-			if n*2 > len(out) {
-				n = len(out) / 2
-			}
+			n := min(2*int(frames), len(out)/4*2) // amostras dos dois lados
 			if cap(e.dev.playBuf) < n {
 				e.dev.playBuf = make([]int16, n)
 			}
 			buf := e.dev.playBuf[:n]
-			e.fillPlayback(buf)
+			e.fillStereo(buf)
 			for i, s := range buf {
 				binary.LittleEndian.PutUint16(out[i*2:], uint16(s))
 			}
@@ -278,12 +276,14 @@ func (e *Engine) applyLocked() error {
 				e.dev.inName = e.deviceName(malgo.Capture, e.dev.inChoice)
 				e.dev.outName = e.deviceName(malgo.Playback, e.dev.outChoice)
 			}
+			e.useOwnEcho(false)
 			return nil
 		}
 		// Sem processamento de voz: segue pelo caminho padrão e avisa.
 	}
 
 	e.stopVPLocked()
+	e.useOwnEcho(e.wantOwnEchoLocked())
 	if e.dev.wantPlayback {
 		if err := e.startMalgoPlaybackLocked(); err != nil && firstErr == nil {
 			firstErr = err

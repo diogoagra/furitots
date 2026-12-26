@@ -20,34 +20,33 @@ const (
 	SampleRate = 48000
 	FrameSize  = 960 // 20 ms
 
-	minPrebuffer     = 2 * FrameSize          // 40 ms acumulados antes de tocar uma fala
-	maxPrebuffer     = 6 * FrameSize          // teto do buffer adaptativo (120 ms)
-	maxQueueSamples  = 25 * FrameSize         // 500 ms: acima disso a fila é encurtada
-	trimQueueSamples = 4 * FrameSize          // tamanho da fila após encurtar
-	maxLoopback      = 10 * FrameSize         // 200 ms de áudio local na fila
-	lookahead        = 3                      // quadros (60 ms) que o transmissor "vê à frente"
-	preRollFrames    = 20                     // 400 ms guardados: o começo da palavra, antes de a voz ser confirmada
-	stopFrames       = 6                      // 120 ms: a parada de um "p", "t" ou "k" dentro da palavra
-	speechTail       = 6                      // 120 ms após a voz ainda são a mesma palavra: um aviso sonoro que toca nessa hora não a corta
-	holdFrames       = 50                     // 1 s: o microfone segue aberto depois da voz; as pausas da fala não o fecham
-	holdMax          = 75                     // 1,5 s: o quanto ele espera se, ao fim daquele segundo, a rede estiver ouvindo fala
-	pauseFrames      = 10                     // 200 ms sem voz: com o microfone aberto, começa uma pausa…
-	pauseGain        = 0.15                   // …e nela o som de fundo sai 16 dB mais baixo
-	edgeSustain      = 0.3                    // no começo da palavra: abaixo disso o quadro é um ataque ou um estalo, não um som que dura
-	onsetHissSNR     = 6.0                    // modo neural, consoante que abre a frase: dB acima do ruído nos agudos…
-	onsetHissHigh    = 0.6                    // …e fração da energia acima de 3 kHz (ver pick)
-	confirmMinPeak   = 0.5                    // para abrir: o quadro com voz mais forte, em relação ao mais forte dos últimos 80 ms
-	farAway          = 1 << 20                // "faz muito tempo" para os contadores de quadros
-	localGap         = SampleRate / 8         // 125 ms de pausa depois de cada aviso sonoro
-	localHoldFrames  = 18                     // 360 ms: tempo para o som do aviso sumir do microfone
-	maxNoticeFrames  = 500                    // 10 s: o máximo de um aviso que entra na comparação com o microfone
-	maxLocalQueue    = 4                      // avisos esperando a vez; além disso são descartados
-	fadeSamples      = 240                    // 5 ms de rampa ao abrir o gate (ao fechar, o quadro inteiro)
-	catchUpPerFrame  = FrameSize / 4          // atraso recuperado por quadro: a fala sai até 25% mais rápida
-	catchUpMinLag    = SampleRate / 400       // 2,5 ms: menor período de tom removível
-	catchUpMaxLag    = SampleRate * 15 / 1000 // 15 ms: maior período de tom removível
-	catchUpWindow    = SampleRate / 100       // 10 ms comparados para achar o período
-	catchUpMatch     = 0.9                    // semelhança mínima entre dois períodos para fundi-los
+	minPrebuffer     = 2 * FrameSize  // 40 ms acumulados antes de tocar uma fala
+	maxPrebuffer     = 6 * FrameSize  // teto do buffer adaptativo (120 ms)
+	maxQueueSamples  = 25 * FrameSize // 500 ms: acima disso a fila é encurtada
+	trimQueueSamples = 4 * FrameSize  // tamanho da fila após encurtar
+	maxLoopback      = 10 * FrameSize // 200 ms de áudio local na fila
+	lookahead        = 3              // quadros (60 ms) que o transmissor "vê à frente"…
+	speechAhead      = 1              // …e com a fala em andamento, em que não há o que decidir (ver Engine.ahead)
+	widenAfter       = 8              // 160 ms sem voz: volta a olhar 60 ms à frente, antes de a pausa começar
+	preRollFrames    = 20             // 400 ms guardados: o começo da palavra, antes de a voz ser confirmada
+	stopFrames       = 6              // 120 ms: a parada de um "p", "t" ou "k" dentro da palavra
+	speechTail       = 6              // 120 ms após a voz ainda são a mesma palavra: um aviso sonoro que toca nessa hora não a corta
+	holdFrames       = 50             // 1 s: o microfone segue aberto depois da voz; as pausas da fala não o fecham
+	holdMax          = 75             // 1,5 s: o quanto ele espera se, ao fim daquele segundo, a rede estiver ouvindo fala
+	pauseFrames      = 10             // 200 ms sem voz: com o microfone aberto, começa uma pausa…
+	pauseGain        = 0.15           // …e nela o som de fundo sai 16 dB mais baixo
+	edgeSustain      = 0.3            // no começo da palavra: abaixo disso o quadro é um ataque ou um estalo, não um som que dura
+	onsetHissSNR     = 6.0            // modo neural, consoante que abre a frase: dB acima do ruído nos agudos…
+	onsetHissHigh    = 0.6            // …e fração da energia acima de 3 kHz (ver pick)
+	confirmMinPeak   = 0.5            // para abrir: o quadro com voz mais forte, em relação ao mais forte dos últimos 80 ms
+	farAway          = 1 << 20        // "faz muito tempo" para os contadores de quadros
+	localGap         = SampleRate / 8 // 125 ms de pausa depois de cada aviso sonoro
+	localHoldFrames  = 18             // 360 ms: tempo para o som do aviso sumir do microfone
+	maxNoticeFrames  = 500            // 10 s: o máximo de um aviso que entra na comparação com o microfone
+	maxLocalQueue    = 4              // avisos esperando a vez; além disso são descartados
+	fadeSamples      = 240            // 5 ms de rampa ao abrir o gate (ao fechar, o quadro inteiro)
+	catchUpPerFrame  = FrameSize / 4  // atraso recuperado por quadro: a fala sai até 25% mais rápida
+	breathAfter      = 20             // 400 ms sem tom nenhum: é um sussurro (na fala normal não passa de 280 ms; ver catchUp)
 	streamIdle       = 60 * time.Second
 	// maxStreams limita quantas vozes são acompanhadas ao mesmo tempo. O número
 	// de quem fala vem do servidor, a cada pacote: sem limite, um servidor
@@ -56,7 +55,19 @@ const (
 	// voltar a falar, recomeça como uma voz nova).
 	maxStreams   = 128
 	stableFrames = 500 // 10 s sem falha para o buffer adaptativo encolher
-	DefaultVAD   = 600.0
+
+	// Recepção: a fila que sobra (depois de uma travada da rede, ou porque o
+	// relógio de quem fala anda mais depressa) é devolvida aos poucos, e o
+	// buraco de uma fila que secou é coberto prolongando a voz.
+	drainBucket = SampleRate       // o menor nível da fila é guardado por segundo…
+	drainCalm   = 2                // …e a sobra é o que nunca foi usado nos últimos 2 s…
+	drainRough  = 30               // …ou 30 s, se a rede travou duas vezes nesse tempo: a sobra é o que cobre a próxima
+	drainStart  = SampleRate / 100 // 10 ms de sobra para começar a devolver
+	drainShare  = 8                // a voz toca no máximo 1/8 (12,5%) mais rápida
+	concealHold = SampleRate / 100 // 10 ms prolongados no mesmo volume…
+	concealFade = SampleRate / 20  // …e mais 50 ms sumindo
+	resumeFade  = SampleRate / 200 // 5 ms de emenda quando a voz volta
+	DefaultVAD  = 600.0
 	// Sensibilidade da detecção de voz (SetVADFloor): com a fala em andamento
 	// (até 1 s depois da voz) o piso cai à metade, para uma palavra dita mais
 	// baixo no meio da frase não ficar de fora.
@@ -112,19 +123,41 @@ type stream struct {
 	lim   *limiter      // idem: o ganho do nivelamento não estoura a amostra de 16 bits
 
 	// protegidos por Engine.rxMu:
-	pcm       []int16
+	lane           // o meio dos dois lados: numa voz mono, a voz inteira
+	side      lane // a diferença entre eles: zero numa voz mono
 	playing   bool
 	ending    bool
 	talking   bool
 	prebuffer int
 	stable    int
-	seen      time.Time // quando chegou o último pacote aproveitado (para a limpeza dos fluxos parados)
+	slack     int             // o menor nível da fila desde a última revisão do buffer
+	low       [drainRough]int // o menor nível da fila em cada um dos últimos segundos, o atual primeiro (ver drain)
+	lowN      int             // amostras tocadas no segundo atual
+	span      int             // quantos deles contam: drainCalm ou drainRough
+	sinceDry  int             // segundos de voz desde que a fila secou
+	draining  bool            // devolvendo a sobra da fila
+	credit    int             // amostras que ainda podem ser tiradas
+	peak      float64         // nível recente da voz
+	extN      int             // amostras do buraco já cobertas
+	seen      time.Time       // quando chegou o último pacote aproveitado (para a limpeza dos fluxos parados)
 
 	// usados só pela goroutine de rede da conexão dele:
 	lastSeq    uint16
 	hasSeq     bool
 	lastPacket time.Time
 }
+
+// lane é a fila de um dos dois sinais de uma voz. O estéreo (os bots de música
+// mandam assim) é guardado como meio e diferença: tudo o que se decide sobre a
+// voz (nível, tom, onde encurtar) sai do meio, e a diferença só acompanha.
+type lane struct {
+	pcm  []float64
+	tail []float64 // o fim do que já tocou
+	ext  *extender // cobre o buraco enquanto a fila está seca, e emenda a volta
+}
+
+// skip descarta as n amostras mais antigas.
+func (l *lane) skip(n int) { l.pcm = l.pcm[:copy(l.pcm, l.pcm[n:])] }
 
 // Engine concentra o processamento de áudio. Os dispositivos ficam em
 // devices.go; o núcleo aqui não depende de hardware.
@@ -154,10 +187,14 @@ type Engine struct {
 	fx         *EffectProcessor
 	txLimiter  *limiter
 	ring       []txSlot  // quadros aguardando decisão (o mais antigo primeiro)
+	past       []txSlot  // os últimos quadros já decididos: completam os quatro que confirmam a voz (ver recent)
+	queued     []float64 // o fim do que entrou na fila de envio
+	bridge     *extender // prolonga o som enquanto a decisão volta a olhar 60 ms à frente (ver pad)
 	hist       []txSlot  // últimos quadros não transmitidos, ou transmitidos como pausa: de onde sai o começo da palavra
 	outq       []float64 // áudio já decidido, esperando a vez de ser enviado
 	outPeak    float64   // nível recente da fala enviada (para reconhecer trechos fracos)
 	credit     int       // amostras que a recuperação de atraso ainda pode remover
+	toneless   int       // quadros seguidos com atraso e sem tom de voz
 	seq        int       // número do próximo quadro do microfone
 	sinceVoice int       // quadros desde a última voz confirmada
 	sinceHiss  int       // quadros desde a última consoante de sopro transmitida
@@ -209,9 +246,13 @@ type Engine struct {
 	clientGain  map[voiceKey]float64 // volume por pessoa (1 = normal)
 	clientMuted map[voiceKey]bool    // mutado só para nós
 	connMuted   map[uint32]bool      // conexões silenciadas por inteiro (SetConnMuted)
-	mixBuf      []float64
-	recBuf      []float64 // as vozes da conexão em gravação (só fillPlayback usa)
-	rxLimiter   *limiter
+	mixMid      []float64            // a soma do que vai tocar (só mixPlayback usa estes)
+	mixSide     []float64
+	width       float64   // 1 com a saída em estéreo, 0 em mono
+	voiceMid    []float64 // uma voz de cada vez, antes de somar
+	voiceSide   []float64
+	recBuf      []float64 // as vozes da conexão em gravação
+	rxLimiter   *aheadLimiter
 
 	// gravação da conversa (recorder.go)
 	recMu      sync.Mutex
@@ -225,6 +266,10 @@ type Engine struct {
 
 	dev        devices
 	echoActive atomic.Bool // a unidade de voz do sistema está cancelando o eco
+	ownEcho    atomic.Bool // o cancelador próprio está em uso (aec.go)
+	echoHeard  atomic.Bool // e ele encontrou eco: o som sai por caixas
+	echoRef    echoRef
+	aec        *echoCanceller // só txLoop
 	onDevices  atomic.Pointer[func(error)]
 }
 
@@ -290,7 +335,7 @@ func newEngine(sendVoice func(opusData []byte)) (*Engine, error) {
 		clientGain:      make(map[voiceKey]float64),
 		clientMuted:     make(map[voiceKey]bool),
 		connMuted:       make(map[uint32]bool),
-		rxLimiter:       newLimiter(30000, 120),
+		rxLimiter:       newAheadLimiter(30000, 120),
 	}
 	e.dev.echoMode = EchoAuto
 	return e, nil
@@ -683,14 +728,14 @@ func (e *Engine) PushVoice(conn uint32, from uint16, seq uint16, opusData []byte
 	}
 	st := e.streams[key]
 	if st == nil {
-		dec, err := opus.NewDecoder(SampleRate, 1)
+		dec, err := opus.NewDecoder(SampleRate, 2) // um pacote mono sai igual nos dois lados
 		if err != nil {
 			e.rxMu.Unlock()
 			return
 		}
 		lev := newLeveler(rxLevelTarget, rxMinGain, rxMaxGain)
 		lev.fall, lev.warmup = rxGainFall, rxWarmup
-		st = &stream{dec: dec, lev: lev, lim: newLimiter(30000, 80), prebuffer: minPrebuffer}
+		st = &stream{dec: dec, lev: lev, lim: newLimiter(30000, 80), prebuffer: minPrebuffer, slack: maxQueueSamples, span: drainCalm, sinceDry: farAway}
 		e.streams[key] = st
 		// Aproveita para limpar quem sumiu, de qualquer conexão. Só se olha o
 		// que a trava protege (seen): os outros fluxos podem estar sendo
@@ -732,50 +777,65 @@ func (e *Engine) PushVoice(conn uint32, from uint16, seq uint16, opusData []byte
 			// (PLC); o imediatamente anterior é reconstruído a partir da
 			// cópia de baixa taxa que vem dentro deste pacote (FEC).
 			for i := int16(2); i < gap; i++ {
-				plc := make([]int16, FrameSize)
+				plc := make([]int16, 2*FrameSize)
 				if st.dec.DecodePLC(plc) == nil {
 					decoded = append(decoded, plc...)
 				}
 			}
-			fec := make([]int16, FrameSize)
+			fec := make([]int16, 2*FrameSize)
 			if st.dec.DecodeFEC(opusData, fec) == nil {
 				decoded = append(decoded, fec...)
 			}
 		}
 	}
 
-	pcm := make([]int16, FrameSize*6)
+	pcm := make([]int16, 2*FrameSize*6)
 	n, err := st.dec.Decode(opusData, pcm)
 	if err != nil || n == 0 {
 		return
 	}
-	decoded = append(decoded, pcm[:n]...)
+	decoded = append(decoded, pcm[:2*n]...)
 	st.lastSeq, st.hasSeq, st.lastPacket = seq, true, now
 
+	mid, side := make([]float64, len(decoded)/2), make([]float64, len(decoded)/2)
+	for i := range mid {
+		l, r := float64(decoded[2*i]), float64(decoded[2*i+1])
+		mid[i], side[i] = (l+r)/2, (l-r)/2
+	}
 	if normalize {
-		buf := make([]float64, len(decoded))
-		toFloat(buf, decoded)
-		lvl := rmsFloat(buf)
+		lvl := rmsFloat(mid)
 		floor := st.floor.update(lvl)
-		st.lev.run(buf, lvl > rxMeasureMin && lvl > rxOverFloor*floor)
-		st.lim.run(buf)
-		toInt16(decoded, buf)
+		was := st.lev.gain
+		st.lev.run(mid, lvl > rxMeasureMin && lvl > rxOverFloor*floor)
+		ramp(side, was, st.lev.gain)
+		for i := range mid {
+			g := st.lim.gain(math.Abs(mid[i]) + math.Abs(side[i])) // o pico do lado mais alto
+			mid[i], side[i] = mid[i]*g, side[i]*g
+		}
 	}
 
 	e.rxMu.Lock()
 	st.ending = false
 	st.seen = now
-	st.pcm = append(st.pcm, decoded...)
+	st.pcm, st.side.pcm = append(st.pcm, mid...), append(st.side.pcm, side...)
 	if len(st.pcm) > maxQueueSamples {
 		// Atrasou demais (travada local ou rajada): descarta o mais antigo
 		// para a latência não ficar acumulada.
-		drop := len(st.pcm) - trimQueueSamples
-		copy(st.pcm, st.pcm[drop:])
-		st.pcm = st.pcm[:trimQueueSamples]
+		over := len(st.pcm) - trimQueueSamples
+		st.skip(over)
+		st.side.skip(over)
+		st.low[0] = 0
+		if st.playing && st.ext == nil {
+			st.extend() // emenda o que tocava com o que vem agora
+		}
 	}
-	if st.stable++; st.stable >= stableFrames && st.prebuffer > minPrebuffer {
-		st.prebuffer -= FrameSize // rede estável: volta a reduzir a latência
-		st.stable = 0
+	if st.stable++; st.stable >= stableFrames {
+		// Rede estável: volta a reduzir a latência, se com 20 ms a menos a fila
+		// também não teria secado.
+		if st.prebuffer > minPrebuffer && st.slack >= FrameSize {
+			st.prebuffer -= FrameSize
+		}
+		st.stable, st.slack = 0, maxQueueSamples
 	}
 	e.rxMu.Unlock()
 }
@@ -847,17 +907,145 @@ func (e *Engine) TalkingConns() []uint32 {
 	return out
 }
 
-// fillPlayback preenche out com a mixagem das vozes + áudio local.
+// read põe em mid e side o próximo trecho desta voz e diz se há o que ouvir.
+// Chamar com Engine.rxMu travado.
+//
+// Quando a fila seca no meio da fala (a rede travou), a voz é prolongada por até
+// 60 ms, sumindo, em vez de parar com um estalo; quando volta, entra emendada.
+func (st *stream) read(mid, side []float64) bool {
+	if !st.playing && (len(st.pcm) >= st.prebuffer || (st.ending && len(st.pcm) > 0)) {
+		st.playing = true
+		st.low, st.lowN, st.draining = [drainRough]int{}, 0, false
+	}
+	k := 0
+	if st.playing {
+		st.drain(len(mid))
+		k = copy(mid, st.pcm)
+		copy(side, st.side.pcm)
+		st.skip(k)
+		st.side.skip(k)
+		if st.ext != nil && k > 0 {
+			for i := 0; i < min(resumeFade, k); i++ {
+				t := (float64(i) + 0.5) / resumeFade
+				m, s := st.conceal()
+				mid[i], side[i] = mid[i]*t+m*(1-t), side[i]*t+s*(1-t)
+			}
+			st.ext = nil
+		}
+		st.tail, st.side.tail = keepTail(st.tail, mid[:k]), keepTail(st.side.tail, side[:k])
+		st.peak = math.Max(0.98*st.peak, rmsFloat(mid[:k]))
+		switch {
+		case st.ending && len(st.pcm) == 0:
+			st.playing, st.ending = false, false
+		case k < len(mid):
+			// A rede está oscilando mais que o buffer aguenta: acumula um pouco
+			// mais da próxima vez.
+			if st.prebuffer < maxPrebuffer {
+				st.prebuffer += FrameSize
+			}
+			st.stable, st.slack = 0, maxQueueSamples
+			if st.sinceDry < drainRough {
+				st.span = drainRough
+			}
+			st.sinceDry = 0
+			st.playing = false
+			if st.ext == nil {
+				st.extend()
+			}
+		}
+	}
+	st.talking = k > 0 || (st.ext != nil && st.extN < concealHold+concealFade)
+	for i := k; i < len(mid); i++ {
+		mid[i], side[i] = st.conceal()
+	}
+	return st.talking
+}
+
+// extend prepara a continuação da voz a partir do que acabou de tocar.
+func (st *stream) extend() {
+	st.ext, st.side.ext, st.extN = newExtender(st.tail), newExtender(st.side.tail), 0
+}
+
+// conceal devolve a próxima amostra que cobre o buraco da fila: a continuação
+// da voz, que some em 60 ms.
+func (st *stream) conceal() (mid, side float64) {
+	left := concealHold + concealFade - st.extN
+	if st.ext == nil || left <= 0 {
+		return 0, 0
+	}
+	st.extN++
+	g := math.Min(1, float64(left)/concealFade)
+	return g * st.ext.next(), g * st.side.ext.next()
+}
+
+// drain devolve a sobra da fila antes de tocar n amostras. A sobra é o que não
+// foi preciso nos últimos segundos, além do que o buffer adaptativo pede: a voz
+// toca um pouco mais rápida, sem mudar de tom, até a fila voltar ao tamanho
+// normal. Numa rede que trava de tempos em tempos a sobra é o que cobre a
+// travada seguinte: aí contam os últimos 30 s, e ela fica.
+func (st *stream) drain(n int) {
+	left := max(0, len(st.pcm)-n)
+	st.slack = min(st.slack, left)
+	st.low[0] = min(st.low[0], left)
+	if st.lowN += n; st.lowN >= drainBucket {
+		copy(st.low[1:], st.low[:])
+		st.low[0], st.lowN = left, 0
+		if st.sinceDry++; st.sinceDry >= 2*drainRough {
+			st.span = drainCalm
+		}
+	}
+	excess := slices.Min(st.low[:st.span]) - (st.prebuffer - FrameSize)
+	switch {
+	case st.ending || excess <= 0:
+		st.draining, st.credit = false, 0
+		return
+	case excess >= drainStart:
+		st.draining = true
+	}
+	if !st.draining {
+		return
+	}
+	st.credit = min(st.credit+n/drainShare, mergeMaxLag)
+	if cut, match := findMerge(st.pcm, min(st.credit, excess), st.peak, false); cut > 0 {
+		st.pcm, st.side.pcm = fuse(st.pcm, cut, match), fuse(st.side.pcm, cut, match)
+		st.credit -= cut
+		st.slack = max(0, st.slack-cut)
+		for i := range st.low {
+			st.low[i] = max(0, st.low[i]-cut)
+		}
+	}
+}
+
+// fillPlayback preenche out com a mixagem das vozes + áudio local, em mono.
 // É chamado pelo dispositivo de saída, no relógio da placa de som.
 func (e *Engine) fillPlayback(out []int16) {
-	n := len(out)
-	if cap(e.mixBuf) < n {
-		e.mixBuf = make([]float64, n)
+	mid, _ := e.mixPlayback(len(out), false)
+	toInt16(out, mid)
+}
+
+// fillStereo é o fillPlayback de uma saída estéreo: out leva as amostras dos dois
+// lados intercaladas.
+func (e *Engine) fillStereo(out []int16) {
+	mid, side := e.mixPlayback(len(out)/2, !e.echoHeard.Load()) // o cancelador próprio só conhece o meio
+	for i, s := range side {
+		out[2*i], out[2*i+1] = clip16(mid[i]+s), clip16(mid[i]-s)
 	}
-	mix := e.mixBuf[:n]
-	for i := range mix {
-		mix[i] = 0
+}
+
+// zeroed devolve n amostras zeradas, na memória de *buf.
+func zeroed(buf *[]float64, n int) []float64 {
+	if cap(*buf) < n {
+		*buf = make([]float64, n)
 	}
+	b := (*buf)[:n]
+	clear(b)
+	return b
+}
+
+// mixPlayback mistura as próximas n amostras do que vai tocar: o meio e a
+// diferença dos dois lados. stereo diz se a saída vai usar a diferença.
+func (e *Engine) mixPlayback(n int, stereo bool) (mix, side []float64) {
+	mix, side = zeroed(&e.mixMid, n), zeroed(&e.mixSide, n)
 
 	e.mu.Lock()
 	volume, deafened := e.volume, e.deafened
@@ -867,55 +1055,27 @@ func (e *Engine) fillPlayback(out []int16) {
 	var recMix []float64
 	recConn, recording := e.recordingConn()
 	if recording {
-		if cap(e.recBuf) < n {
-			e.recBuf = make([]float64, n)
-		}
-		recMix = e.recBuf[:n]
-		for i := range recMix {
-			recMix[i] = 0
-		}
+		recMix = zeroed(&e.recBuf, n)
 	}
 
+	voice, voiceSide := zeroed(&e.voiceMid, n), zeroed(&e.voiceSide, n)
 	e.rxMu.Lock()
 	for key, st := range e.streams {
-		if !st.playing {
-			if len(st.pcm) >= st.prebuffer || (st.ending && len(st.pcm) > 0) {
-				st.playing = true
-			} else {
-				st.talking = false
-				continue
-			}
+		if !st.read(voice, voiceSide) || deafened || e.clientMuted[key] {
+			continue
 		}
-		k := n
-		if len(st.pcm) < k {
-			k = len(st.pcm)
+		gain := 1.0
+		if g, ok := e.clientGain[key]; ok {
+			gain = g
 		}
-		if !deafened && !e.clientMuted[key] {
-			gain := 1.0
-			if g, ok := e.clientGain[key]; ok {
-				gain = g
-			}
-			for i := 0; i < k; i++ {
-				mix[i] += float64(st.pcm[i]) * gain
-			}
-			if recording && key.conn == recConn {
-				for i := 0; i < k; i++ {
-					recMix[i] += float64(st.pcm[i]) * gain
-				}
-			}
+		for i, v := range voice {
+			mix[i] += v * gain
+			side[i] += voiceSide[i] * gain
 		}
-		copy(st.pcm, st.pcm[k:])
-		st.pcm = st.pcm[:len(st.pcm)-k]
-		st.talking = k > 0
-		if len(st.pcm) == 0 {
-			if !st.ending && st.prebuffer < maxPrebuffer {
-				// A fila secou no meio da fala: a rede está oscilando mais
-				// que o buffer aguenta. Acumula um pouco mais da próxima vez.
-				st.prebuffer += FrameSize
-				st.stable = 0
+		if recording && key.conn == recConn {
+			for i, v := range voice {
+				recMix[i] += v * gain
 			}
-			st.playing = false
-			st.ending = false
 		}
 	}
 	e.rxMu.Unlock()
@@ -972,11 +1132,21 @@ func (e *Engine) fillPlayback(out []int16) {
 
 	// Várias pessoas falando juntas somam acima do limite: o limitador baixa
 	// o volume no pico em vez de distorcer.
-	e.rxLimiter.run(mix)
+	width := 0.0
+	if stereo {
+		width = 1
+	}
+	ramp(side, e.width, width) // de um para o outro aos poucos, sem estalo
+	e.width = width
+	e.rxLimiter.run(mix, side)
 	for i := range mix {
 		mix[i] *= volume
+		side[i] *= volume
 	}
-	toInt16(out, mix)
+	if e.ownEcho.Load() {
+		e.echoRef.push(mix)
+	}
+	return mix, side
 }
 
 // PlayLocal toca um áudio só nos alto-falantes locais (avisos sonoros); não é
@@ -1084,8 +1254,9 @@ type txSlot struct {
 
 // txFrame processa 20 ms de transmissão. mic pode ser nil (sem captura).
 //
-// A decisão sobre cada quadro é tomada 60 ms depois de ele chegar, quando já
-// se sabe o que veio em seguida. É isso que permite distinguir fala de
+// Com o microfone fechado, ou numa pausa, a decisão sobre cada quadro é tomada
+// 60 ms depois de ele chegar, quando já se sabe o que veio em seguida (com a fala
+// em andamento bastam 20 ms: ver ahead). É isso que permite distinguir fala de
 // teclado: uma batida de tecla até parece voz por um ou dois quadros, mas
 // some logo; a fala se sustenta.
 //
@@ -1117,11 +1288,11 @@ func (e *Engine) txFrame(mic []int16) {
 
 	// O tratamento roda em todo quadro, mesmo sem transmitir: é assim que o
 	// estimador de ruído aprende o ambiente.
-	var cur *txSlot
 	if mic != nil {
 		slot := txSlot{seq: e.seq, voice: make([]float64, FrameSize)}
 		e.seq++
 		toFloat(slot.voice, mic)
+		e.cancelEcho(slot.voice)
 		feat := e.vp.Process(slot.voice, noise)
 		slot.voiced, slot.sound, slot.level, slot.snr, slot.high, slot.sustain = feat.Speech, feat.Sound, feat.Level, feat.SNR, feat.HighRatio, feat.Sustain
 		slot.pitched, slot.highSNR = feat.Pitched, feat.HighSNR
@@ -1201,30 +1372,38 @@ func (e *Engine) txFrame(mic []int16) {
 				e.confirmSpeech()
 			}
 			e.learnGain(mode)
-			if len(e.ring) > lookahead {
-				first := e.ring[0]
-				copy(e.ring, e.ring[1:])
-				e.ring = e.ring[:len(e.ring)-1]
-				cur = &first
-			}
 		}
 	} else {
 		e.micLevel.Store(0)
 		e.voiceProb.Store(0)
 	}
 	if mic == nil || muted {
-		e.ring, e.hist, e.outq = e.ring[:0], e.hist[:0], e.outq[:0]
+		e.ring, e.past, e.hist, e.outq = e.ring[:0], e.past[:0], e.hist[:0], e.outq[:0]
+		e.bridge = nil
 		e.sinceVoice, e.sinceOut, e.sinceHiss, e.sinceSure = farAway, farAway, farAway, farAway
 		e.fricative, e.prevPass, e.onset = false, false, false
 	}
 
-	pass := false
-	if cur != nil {
-		pass = e.decide(cur, mode)
-		if mode == VADAuto {
-			cur.pause, cur.between = e.inPause(cur), e.betweenVoices(cur)
+	pass := e.prevPass
+	if mic != nil && !muted {
+		decided := false
+		for len(e.ring) > e.ahead(mode, noise) {
+			cur := e.ring[0]
+			e.ring = e.ring[:copy(e.ring, e.ring[1:])]
+			pass = e.decide(&cur, mode)
+			if mode == VADAuto {
+				cur.pause, cur.between = e.inPause(&cur), e.betweenVoices(&cur)
+			}
+			e.enqueue(&cur, pass, mode, autoGain)
+			if len(e.past) == lookahead {
+				e.past = e.past[:copy(e.past, e.past[1:])]
+			}
+			e.past = append(e.past, cur)
+			decided = true
 		}
-		e.enqueue(cur, pass, mode, autoGain)
+		if !decided && pass {
+			e.pad()
+		}
 	}
 
 	hang := 0
@@ -1241,7 +1420,7 @@ func (e *Engine) txFrame(mic []int16) {
 		e.outq = e.outq[:copy(e.outq, e.outq[n:])]
 		e.outPeak = math.Max(0.98*e.outPeak, rmsFloat(frame))
 		e.sinceOut = 0
-	case cur != nil && e.sinceOut < hang:
+	case mic != nil && !muted && e.sinceOut < hang:
 		// A fala acabou e o efeito ainda soa: a transmissão segue, em silêncio.
 		e.sinceOut++
 		frame = make([]float64, FrameSize)
@@ -1260,6 +1439,53 @@ func (e *Engine) txFrame(mic []int16) {
 	e.emit(frame, sb, effect, sbLocal, micTest)
 }
 
+// ahead diz quantos quadros a decisão espera ver depois do que vai decidir. Com
+// o microfone fechado, ou numa pausa, são 60 ms: é onde se decide se um som é
+// voz e onde a próxima palavra começa. Com a fala em andamento o microfone
+// segue aberto de qualquer jeito, e 20 ms bastam (para o ataque das consoantes,
+// ver onsetHiss): os outros 40 ms seriam só atraso.
+//
+// Ao abrir, os quadros que sobram vão juntos para a fila de envio e o atraso é
+// recuperado por catchUp; pouco antes de a pausa começar, a espera volta (pad).
+func (e *Engine) ahead(mode, noise string) int {
+	switch {
+	case !e.prevPass:
+		return lookahead
+	case mode == VADAuto && (e.sinceSure >= widenAfter || noise != NoiseNeural && e.sinceVoice >= widenAfter):
+		return lookahead
+	}
+	return speechAhead
+}
+
+// pad põe na fila de envio 20 ms que continuam o som anterior, no lugar do quadro
+// que ficou esperando a decisão. Só acontece 160 ms depois da última voz, quando
+// o que toca é o ambiente.
+func (e *Engine) pad() {
+	if e.bridge == nil {
+		if e.bridge = newExtender(e.queued); e.bridge == nil {
+			return
+		}
+	}
+	from := len(e.outq)
+	for i := 0; i < FrameSize; i++ {
+		e.outq = append(e.outq, e.bridge.next())
+	}
+	e.queued = keepTail(e.queued, e.outq[from:])
+}
+
+// recent devolve os últimos quadros que chegaram, até quatro, já decididos ou
+// não: a confirmação da voz e a medida do ganho olham sempre para eles.
+func (e *Engine) recent() []*txSlot {
+	out := make([]*txSlot, 0, 2*lookahead+1)
+	for i := range e.past {
+		out = append(out, &e.past[i])
+	}
+	for i := range e.ring {
+		out = append(out, &e.ring[i])
+	}
+	return out[max(0, len(out)-lookahead-1):]
+}
+
 // enqueue põe na fila de envio o quadro que acabou de ser decidido. No começo
 // de um trecho de fala entram antes dele os quadros guardados em que o som já
 // tinha começado; no fim, o primeiro quadro fora da fala entra sumindo aos
@@ -1270,6 +1496,14 @@ func (e *Engine) enqueue(cur *txSlot, pass bool, mode string, autoGain bool) {
 		from := len(e.outq)
 		e.outq = append(e.outq, e.pick(s, next...)...)
 		e.gain.apply(e.outq[from:], cont, autoGain)
+		if e.bridge != nil {
+			for i := 0; i < fadeSamples; i++ {
+				t := (float64(i) + 0.5) / fadeSamples
+				e.outq[from+i] = e.outq[from+i]*t + e.bridge.next()*(1-t)
+			}
+			e.bridge = nil
+		}
+		e.queued = keepTail(e.queued, e.outq[from:])
 		cont = true
 		if e.onQueue != nil {
 			e.onQueue(s.seq, whole, e.outq[from:])
@@ -1528,55 +1762,23 @@ func (e *Engine) beforeStop(to int) int {
 	return n + e.beforeStop(i+1)
 }
 
-// catchUp recupera o atraso que o começo da palavra deixou na fila: remove um
-// período de tom da voz de cada vez, fundindo dois períodos vizinhos e quase
-// iguais em um só (a técnica que os buffers de jitter usam para acelerar a
-// reprodução). A fala sai no máximo 25% mais rápida, sem mudar de tom, até a
-// fila voltar ao tempo real; as pausas entre palavras também esvaziam a fila.
+// catchUp recupera o atraso que o começo da palavra deixou na fila: tira um
+// período de tom da voz de cada vez (ver fuse). A fala sai no máximo 25% mais
+// rápida, sem mudar de tom, até a fila voltar ao tempo real; as pausas entre
+// palavras também esvaziam a fila. Num sussurro não há tom nem, muitas vezes,
+// pausa: depois de breathAfter quadros assim, o próprio sopro é encurtado. Uma
+// consoante de sopro não dura tanto, e fica inteira.
 func (e *Engine) catchUp() {
-	if e.credit += catchUpPerFrame; e.credit > catchUpMaxLag {
-		e.credit = catchUpMaxLag
+	e.credit = min(e.credit+catchUpPerFrame, mergeMaxLag)
+	late := len(e.outq) - FrameSize // o atraso atual
+	cut, match := findMerge(e.outq, min(e.credit, late), e.outPeak, e.toneless >= breathAfter)
+	if e.toneless++; match >= breathMatch {
+		e.toneless = 0
 	}
-	q := e.outq
-	maxLag := len(q) - FrameSize // o atraso atual
-	for _, limit := range []int{e.credit, catchUpMaxLag, len(q) - catchUpWindow, len(q) / 2} {
-		if limit < maxLag {
-			maxLag = limit
-		}
+	if cut > 0 {
+		e.outq = fuse(e.outq, cut, match)
+		e.credit -= cut
 	}
-	if maxLag < catchUpMinLag {
-		return
-	}
-	a := q[:catchUpWindow]
-	var ea float64
-	for _, v := range a {
-		ea += v * v
-	}
-	best, bestLag := -1.0, 0
-	for lag := catchUpMinLag; lag <= maxLag; lag++ {
-		b := q[lag : lag+catchUpWindow]
-		var ab, eb float64
-		for i, v := range a {
-			ab += v * b[i]
-			eb += b[i] * b[i]
-		}
-		if r := ab / math.Sqrt(ea*eb+1e-9); r > best {
-			best, bestLag = r, lag
-		}
-	}
-	// Trecho fraco (ambiente, respiração, consoante de sopro): é ruído, e
-	// fundir ruído com ruído não deixa marca. Trecho forte: só se os dois
-	// períodos forem quase iguais, isto é, uma vogal sustentada.
-	quiet := rmsFloat(q[:bestLag+catchUpWindow]) < 0.05*e.outPeak
-	if best < catchUpMatch && !quiet {
-		return
-	}
-	for i := 0; i < bestLag; i++ {
-		t := (float64(i) + 0.5) / float64(bestLag)
-		q[i] = q[i]*(1-t) + q[bestLag+i]*t
-	}
-	e.outq = q[:bestLag+copy(q[bestLag:], q[2*bestLag:])]
-	e.credit -= bestLag
 }
 
 // Estados de Engine.coupling.
@@ -1727,13 +1929,14 @@ func (e *Engine) alreadySpeaking() bool {
 // quando os 2 quadros sustentados vêm logo depois de um ataque com tom — a
 // ordem inversa da tecla, que ataca e desaba.
 func (e *Engine) confirmSpeech() {
-	n := len(e.ring)
-	last := &e.ring[n-1]
+	ring := e.recent()
+	n := len(ring)
+	last := ring[n-1]
 	if !last.voiced {
 		return
 	}
 	// Continuação de um trecho já confirmado.
-	if n >= 2 && e.ring[n-2].confirmed {
+	if n >= 2 && ring[n-2].confirmed {
 		last.confirmed = true
 		return
 	}
@@ -1747,22 +1950,22 @@ func (e *Engine) confirmSpeech() {
 	}
 	voiced, peak, top, loud := 0, 0.0, 0.0, 0.0
 	for i := from; i < n; i++ {
-		top = math.Max(top, e.ring[i].level)
-		if e.ring[i].voiced {
+		top = math.Max(top, ring[i].level)
+		if ring[i].voiced {
 			voiced++
-			peak = math.Max(peak, e.ring[i].level)
-			loud = math.Max(loud, e.ring[i].loud)
+			peak = math.Max(peak, ring[i].level)
+			loud = math.Max(loud, ring[i].loud)
 		}
 	}
-	short := n >= 3 && e.ring[n-2].voiced && e.ring[n-3].pitched
+	short := n >= 3 && ring[n-2].voiced && ring[n-3].pitched
 	// A voz que abre o microfone é a parte forte da sílaba. Se os quadros com
 	// voz são só o resto fraco de uma pancada que veio antes deles, é a
 	// ressonância de uma tecla morrendo, não uma vogal começando.
 	if (voiced >= 3 || short) && last.level >= 0.35*peak && peak >= confirmMinPeak*top &&
 		peak >= e.openFloor() && loud >= e.echoLevel(last) {
 		for i := from; i < n; i++ {
-			if e.ring[i].voiced {
-				e.ring[i].confirmed = true
+			if ring[i].voiced {
+				ring[i].confirmed = true
 			}
 		}
 	}
@@ -1774,10 +1977,10 @@ func (e *Engine) confirmSpeech() {
 // modos "confirmado" não quer dizer voz (é a tecla, ou o volume), então basta o
 // detector ver voz no quadro.
 func (e *Engine) learnGain(mode string) {
-	for i := range e.ring {
-		s := &e.ring[i]
+	ring := e.recent()
+	for i, s := range ring {
 		voice := s.voiced && s.sure && (s.confirmed || mode != VADAuto)
-		if s.measured || !voice && i < len(e.ring)-1 {
+		if s.measured || !voice && i < len(ring)-1 {
 			continue
 		}
 		s.measured = voice

@@ -1079,35 +1079,41 @@ func TestEvalEffects(t *testing.T) {
 	}
 }
 
-// Avaliação do eco das caixas de som sem cancelamento (não roda por padrão):
+// Avaliação do eco das caixas de som sem o cancelamento do sistema (não roda por
+// padrão):
 //
 //	FURITO_SPEECH=a.wav,b.wav,… go test ./audio/ -run EvalEcho -v
 //
 // Cada gravação faz de nossa voz, e a seguinte, de outra pessoa saindo pelo
 // alto-falante numa sala. Falamos sozinhos, os outros falam sozinhos e depois
 // falamos juntos. Mede o eco que sai para os outros e a nossa fala que se perde,
-// com e sem a proteção (Engine.echoRisk).
+// sem nada, com a proteção (Engine.echoRisk) e com o cancelador próprio (aec.go).
 func TestEvalEcho(t *testing.T) {
 	paths := strings.Split(os.Getenv("FURITO_SPEECH"), ",")
 	if len(paths) < 2 {
 		t.Skip("defina FURITO_SPEECH com pelo menos duas gravações de fala")
 	}
 	const normal, part = 1500, 400 // 400 quadros (8 s) por trecho
-	for _, below := range []float64{6, 12, 18, 26} {
-		for _, guard := range []bool{false, true} {
-			t.Run(fmt.Sprintf("eco-%.0f/protecao-%v", below, guard), func(t *testing.T) {
+	for _, below := range []float64{0, 6, 12, 18, 26} {
+		for _, how := range []string{"sem nada", "proteção", "cancelador", "cancelador e proteção"} {
+			guard, cancel := strings.Contains(how, "proteção"), strings.Contains(how, "cancelador")
+			t.Run(fmt.Sprintf("eco-%.0f/%s", below, how), func(t *testing.T) {
 				t.Parallel()
 				var open, echo, own [2]float64 // own: quanto da nossa fala chega, sozinhos e junto com os outros
 				var ownAll [2]float64
 				for i, p := range paths {
 					rng := rand.New(rand.NewSource(int64(i)))
-					me, other := loadFloat(t, p), farVoice(loadFloat(t, paths[(i+1)%len(paths)]), rng)
+					me, played := loadFloat(t, p), loadFloat(t, paths[(i+1)%len(paths)])
+					scaleActive(played, 3000)
+					other := farVoice(played, rng)
+					other = append(make([]float64, 40*SampleRate/1000), other...) // o atraso dos dispositivos
 					scaleActive(me, normal)
 					scaleActive(other, normal*math.Pow(10, -below/20))
 					e, err := newEngine(func([]byte) {})
 					if err != nil {
 						t.Fatal(err)
 					}
+					e.useOwnEcho(cancel)
 					sent := make([]float64, 3*part+1)
 					e.onQueue = func(seq int, _ bool, audio []float64) {
 						if seq >= 1 && seq <= len(sent) {
@@ -1134,6 +1140,11 @@ func TestEvalEcho(t *testing.T) {
 						}
 						pcm := make([]int16, FrameSize)
 						toInt16(pcm, mic)
+						out := make([]float64, FrameSize)
+						if k := (f - part) * FrameSize; k >= 0 && k < len(played) {
+							copy(out, played[k:])
+						}
+						e.echoRef.push(out)
 						e.txFrame(pcm)
 					}
 					for f, v := range voice {
@@ -1153,8 +1164,8 @@ func TestEvalEcho(t *testing.T) {
 					}
 					e.Close()
 				}
-				t.Logf("eco %2.0f dB abaixo da nossa voz, proteção %-5v: microfone aberto %3.0f%% do tempo com os outros falando, eco a %4.0f dBFS | nossa fala chega: sozinhos %.1f%%, junto com os outros %.1f%%",
-					below, guard, 100*open[0]/echo[1], 20*math.Log10(math.Sqrt(open[1]/echo[1])/32768+1e-6), 100*own[0]/ownAll[0], 100*own[1]/ownAll[1])
+				t.Logf("eco %2.0f dB abaixo da nossa voz, %-21s: microfone aberto %3.0f%% do tempo com os outros falando, eco a %4.0f dBFS | nossa fala chega: sozinhos %.1f%%, junto com os outros %.1f%%",
+					below, how, 100*open[0]/echo[1], 20*math.Log10(math.Sqrt(open[1]/echo[1])/32768+1e-6), 100*own[0]/ownAll[0], 100*own[1]/ownAll[1])
 			})
 		}
 	}

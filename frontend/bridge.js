@@ -116,7 +116,7 @@
     const settings = { host: 'localhost', nickname: 'Furico Caolho', defaultChannel: '' };
     const audio = {
       effect: 'normal', vadMode: 'auto', vadThreshold: 300, vadFloor: 0, outputVolume: 80, soundboardPlaying: false,
-      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: true, onSpeakers: true, echoCancellationAvailable: true,
+      noiseSuppression: true, noiseMode: 'neural', autoGain: true, echoMode: 'auto', echoActive: true, onSpeakers: true, echoSystem: true,
       normalizeVoices: true, micTest: false, micMode: 'standard', soundboardVolume: 80,
       effects: [['normal', 'Normal'], ['grave', 'Voz grave'], ['agudo', 'Voz aguda'], ['monster', 'Monstro'], ['squirrel', 'Esquilo'],
         ['robot', 'Robô'], ['metallic', 'Metálico'], ['radio', 'Rádio'], ['megaphone', 'Megafone'], ['cave', 'Caverna'], ['echo', 'Eco'],
@@ -129,7 +129,7 @@
       notifySounds: true, notifyPack: 'padrao',
       notifyPacks: [{ id: 'padrao', name: 'Padrão' }, { id: 'meus-sons', name: 'Meus sons' }],
       captureAvailable: true, inputDevice: 'Microfone (MacBook Pro)', outputDevice: 'Alto-falantes (MacBook Pro)',
-      inputDevices: [{ name: 'Microfone (MacBook Pro)', isDefault: true }, { name: 'HyperX QuadCast', isDefault: false }],
+      inputDevices: [{ name: 'Microfone (MacBook Pro)', isDefault: true }, { name: 'HyperX QuadCast', isDefault: false }, { name: 'AirPods', isDefault: false }],
       outputDevices: [{ name: 'Alto-falantes (MacBook Pro)', isDefault: true }, { name: 'Fones de ouvido externos', isDefault: false }],
       inputChoice: '', outputChoice: '',
     };
@@ -1055,6 +1055,7 @@
         if (name && !audio.inputDevices.some((x) => x.name === name)) return fail('dispositivo não encontrado');
         audio.inputChoice = name;
         audio.inputDevice = name || audio.inputDevices.find((x) => x.isDefault).name;
+        audio.betterMic = audio.inputDevice === 'AirPods' ? 'Microfone (MacBook Pro)' : '';
         pushState();
         return ok(null);
       },
